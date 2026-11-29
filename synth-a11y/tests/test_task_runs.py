@@ -204,13 +204,32 @@ async def test_browser_failure_becomes_execution_error_not_a_crash(monkeypatch):
 
 
 @pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
-@pytest.mark.parametrize("delay", [0.02, 0.2, 0.5, 0.7])
-async def test_cancellation_records_a_cancelled_run_once_and_reraises(delay):
-    """Cancel at several points (driver start, browser launch, mid-run): no orphaned processes."""
+@pytest.mark.parametrize("stage", ["startup", "sandbox_open"])
+async def test_cancellation_records_a_cancelled_run_once_and_reraises(stage, monkeypatch):
+    """Cancel while starting up and with the browser open: no orphaned processes.
+
+    Event-driven, not time-driven: a fixed delay races the run (a fast machine finishes first).
+    """
     import gc
+    from contextlib import asynccontextmanager
+
+    sandbox_open = asyncio.Event()
+    real_open = runner.open_sandbox
+
+    @asynccontextmanager
+    async def open_then_wait(*args, **kwargs):
+        async with real_open(*args, **kwargs) as sandbox:
+            sandbox_open.set()
+            await asyncio.sleep(60)  # hold the run here until it is cancelled
+            yield sandbox
+
+    monkeypatch.setattr(runner, "open_sandbox", open_then_wait)
     saved = []
     task = asyncio.create_task(run_task("form-request-accessible", "keyboard", persist=saved.append))
-    await asyncio.sleep(delay)
+    if stage == "startup":
+        await asyncio.sleep(0.02)  # far too early for any run to finish
+    else:
+        await asyncio.wait_for(sandbox_open.wait(), timeout=120)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
