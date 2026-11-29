@@ -1,0 +1,44 @@
+# --- Public GitHub surface ---
+# Tracked intentionally: README.md, .gitignore, docs/, synth-a11y/ (code)
+# All other Markdown stays local until an assignment explicitly requires publishing it.
+
+# Handoff / agent / course working docs (local only)
+memory.md
+todo.md
+coding.md
+course-assignments.md
+Project-Description.md
+*.md
+!README.md
+
+# Cursor / editor agent rules
+.cursor/
+
+# Local course work (Canvas drafts, PDFs, prompts) — keep off GitHub
+Assignments/
+
+# Local design scratch filenames (if ever left outside Assignments/)
+D0 High Level Design.pdf
+D0_*.drawio
+
+# Python / local runtime
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+
+# Local databases and test DBs
+scan_results.db
+scan_results.db-*
+*.sqlite3
+
+# Editor / OS
+.idea/
+.vscode/
+*.swp

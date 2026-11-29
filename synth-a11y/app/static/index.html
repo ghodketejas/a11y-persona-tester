@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Synth A11y — Accessibility Studio</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="topbar">
+    <div class="container topinner">
+      <div class="logo" aria-label="Synth A11y home"><span class="logo-mark" aria-hidden="true">◈</span><span>Synth<span class="logo-accent">A11y</span></span></div>
+      <span class="top-meta"><span class="online-dot"></span> Senior Design Prototype <span class="version">v0.1</span></span>
+    </div>
+  </header>
+  <main id="main" class="container">
+    <section class="hero">
+      <div class="eyebrow">SYNTH A11Y <span class="eyebrow-line"></span> AI-DRIVEN SYNTHETIC USER TESTING</div>
+      <h1>Better digital experiences<br><span>start with access.</span></h1>
+      <p class="hero-copy">Evaluate a website across accessibility needs, observe keyboard navigation, and turn technical findings into a useful report.</p>
+      <div class="hero-tags"><span>◉ Real browser scans</span><span>⌨ Keyboard probes</span><span>▤ Saved findings</span></div>
+    </section>
+    <section class="workspace" aria-label="Website test workspace">
+      <div class="section-head"><div><span class="overline">01 / WORKSPACE</span><h2>Start an accessibility scan</h2></div><span class="quiet-label">Chromium · Playwright</span></div>
+      <form id="scan-form" class="scan-card">
+        <div class="form-grid">
+          <label>Website URL <span class="helper">(public sites only)</span>
+            <input id="site-url" type="text" required spellcheck="false" placeholder="https://example.com" value="demo://inaccessible" aria-describedby="url-help">
+          </label>
+          <label>Target label <span class="helper">(optional)</span>
+            <input id="task-target" type="text" placeholder="e.g., Contact us" value="Contact us" aria-describedby="task-help">
+          </label>
+        </div>
+        <div class="input-notes"><span id="url-help">Use <code>demo://inaccessible</code> to test the built-in sample without internet.</span><span id="task-help">Checks whether a named control is reached by Tab navigation.</span></div>
+        <div class="form-footer"><label class="toggle"><input id="use-ai" type="checkbox"> Add an AI-written summary <span>(optional Gemini API key; sends finding categories to Google)</span></label>
+          <button class="primary-button" id="submit-btn" type="submit"><span>Run accessibility scan</span><span class="button-arrow" aria-hidden="true">↗</span></button>
+        </div>
+      </form>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+    </section>
+    <section class="personas-section" aria-label="Evaluation profiles">
+      <div class="section-head"><div><span class="overline">02 / TESTING LENSES</span><h2>Three accessibility perspectives</h2></div><span class="quiet-label">Rule-based profiles in MVP</span></div>
+      <div class="persona-grid">
+        <article class="persona-card"><span class="persona-icon" aria-hidden="true">⌨</span><span class="persona-num">01</span><h3>Keyboard navigation</h3><p>Trace actual Tab focus stops to understand whether controls are reachable without a mouse.</p><span class="persona-footer">Playwright keyboard input</span></article>
+        <article class="persona-card"><span class="persona-icon" aria-hidden="true">◉</span><span class="persona-num">02</span><h3>Screen-reader compatibility</h3><p>Check labels, alternate text, semantic controls, headings, and document language.</p><span class="persona-footer">DOM accessibility checks</span></article>
+        <article class="persona-card"><span class="persona-icon" aria-hidden="true">◫</span><span class="persona-num">03</span><h3>Low vision & reflow</h3><p>Inspect horizontal overflow at a narrow viewport as a first signal of layout barriers.</p><span class="persona-footer">Responsive viewport probe</span></article>
+      </div>
+    </section>
+    <section id="results" class="results hidden" aria-labelledby="results-title">
+      <div class="section-head"><div><span class="overline">03 / SCAN REPORT</span><h2 id="results-title">Accessibility findings</h2></div><button id="download-btn" class="secondary-button" type="button">Download JSON report ↓</button></div>
+      <div id="report-meta" class="report-meta"></div>
+      <div id="metrics" class="metrics"></div>
+      <div class="reports-grid">
+        <div class="report-panel"><div class="panel-heading"><h3>Detected issues</h3><label class="filter-label">Filter <select id="issue-filter"><option value="all">All findings</option><option value="serious">Serious</option><option value="moderate">Moderate</option><option value="minor">Minor</option></select></label></div><div id="issue-list" class="issue-list"></div></div>
+        <div class="right-panels"><div class="report-panel"><h3>Keyboard task probe</h3><div id="keyboard-details"></div></div><div class="report-panel"><h3>AI summary <span class="tiny-muted">opt-in</span></h3><div id="ai-details" class="panel-text"></div></div><div class="report-panel disclaimer"><h3>Important limitation</h3><p>These are limited automated heuristics. They are <strong>not</strong> certification of WCAG compliance and do not replace human testing with assistive technologies.</p></div></div>
+      </div>
+    </section>
+    <section class="history-section"><div class="section-head"><div><span class="overline">04 / ARCHIVE</span><h2>Recent scans</h2></div><button id="refresh-btn" class="text-button" type="button">Refresh history ↻</button></div><div id="history" class="history-list"><p class="empty-copy">No scans yet. Run the built-in demo to create your first report.</p></div></section>
+  </main>
+  <footer><div class="container footer-inner"><span>© 2026 Synth A11y · Senior Design MVP</span><span>AI-Driven Synthetic User Testing Platform</span></div></footer>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

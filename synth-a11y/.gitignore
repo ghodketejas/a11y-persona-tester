@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.env
+scan_results.db
+scan_results.db-*
+*.sqlite3
+*.log
+.DS_Store

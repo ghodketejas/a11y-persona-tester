@@ -1,0 +1,129 @@
+{
+  "url": "demo://inaccessible",
+  "page_title": "Demo shop \u2013 intentionally inaccessible",
+  "page_lang": "(missing)",
+  "summary": {
+    "total_issues": 7,
+    "serious": 3,
+    "moderate": 3,
+    "minor": 1,
+    "headings": 3,
+    "interactive_elements": 5
+  },
+  "issues": [
+    {
+      "id": "html-lang",
+      "persona": "screen_reader",
+      "impact": "moderate",
+      "title": "Document language not specified",
+      "selector": "html",
+      "help": "Add a valid lang attribute to the html element."
+    },
+    {
+      "id": "image-alt",
+      "persona": "screen_reader",
+      "impact": "serious",
+      "title": "Image has no text alternative",
+      "selector": "html > body > div:nth-of-type(1) > div > img",
+      "help": "Provide descriptive alt text, or alt=\"\" for decorative images."
+    },
+    {
+      "id": "form-label",
+      "persona": "screen_reader",
+      "impact": "serious",
+      "title": "Form field has no accessible label",
+      "selector": "input#full-name",
+      "help": "Associate a label, or supply aria-label/aria-labelledby."
+    },
+    {
+      "id": "form-label",
+      "persona": "screen_reader",
+      "impact": "serious",
+      "title": "Form field has no accessible label",
+      "selector": "input#email",
+      "help": "Associate a label, or supply aria-label/aria-labelledby."
+    },
+    {
+      "id": "heading-order",
+      "persona": "screen_reader",
+      "impact": "minor",
+      "title": "Heading levels are skipped",
+      "selector": "h3#items",
+      "help": "Use a logical heading hierarchy."
+    },
+    {
+      "id": "custom-control",
+      "persona": "keyboard",
+      "impact": "moderate",
+      "title": "Custom click target may not support keyboard access",
+      "selector": "div#fake-btn",
+      "help": "Use native button/link elements or proper role, tabindex and keyboard handlers."
+    },
+    {
+      "id": "horizontal-overflow",
+      "persona": "low_vision",
+      "impact": "moderate",
+      "title": "Page has horizontal overflow at a narrow viewport",
+      "selector": "html",
+      "help": "Review layout reflow at 320 CSS px / 400% zoom and verify no essential content is cut off."
+    }
+  ],
+  "personas": [
+    {
+      "id": "keyboard",
+      "name": "Keyboard-only navigation",
+      "needs": "Tab/Shift+Tab focus, semantic controls and keyboard-reachable destinations",
+      "method": "Playwright presses Tab and records actual browser focus movement."
+    },
+    {
+      "id": "screen_reader",
+      "name": "Screen-reader compatibility",
+      "needs": "Meaningful names, form labels, headings and document language",
+      "method": "Static DOM and accessible-name heuristics; not an actual screen reader."
+    },
+    {
+      "id": "low_vision",
+      "name": "Low vision and reflow",
+      "needs": "Readable and reflowing content at narrow equivalent viewport",
+      "method": "Checks horizontal overflow at 640px as a coarse reflow heuristic."
+    }
+  ],
+  "keyboard": {
+    "observed_focus_stops": 5,
+    "focus_path_sample": [
+      {
+        "tag": "a",
+        "label": "Browse items"
+      },
+      {
+        "tag": "a",
+        "label": "Contact us"
+      },
+      {
+        "tag": "input",
+        "label": ""
+      },
+      {
+        "tag": "input",
+        "label": ""
+      },
+      {
+        "tag": "button",
+        "label": "Send message"
+      }
+    ],
+    "task_target": "Contact us",
+    "task_status": "reachable",
+    "task_message": "Found keyboard-focusable element labeled \"Contact us\"."
+  },
+  "reflow": {
+    "document_width": 1035,
+    "viewport_width": 640,
+    "horizontal_overflow": true
+  },
+  "ai_summary": null,
+  "ai_status": "not_requested",
+  "disclaimer": "Limited automated heuristics: not WCAG certification or a substitute for tests with real assistive-technology users.",
+  "id": "1234567890abcdef",
+  "created_at": "2026-11-22T18:00:00Z"
+}
