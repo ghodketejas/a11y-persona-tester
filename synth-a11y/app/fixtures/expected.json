@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0",
+  "note": "Expected outcomes for controlled fixtures. Accessible means designed to pass selected checks — not WCAG certified. Actual runs may include additional axe rules; assertions should check documented keys.",
+  "fixtures": {
+    "demo://inaccessible": {
+      "page_title_contains": "intentionally inaccessible",
+      "legacy": {
+        "required_issue_ids": [
+          "html-lang",
+          "image-alt",
+          "form-label",
+          "heading-order",
+          "custom-control",
+          "horizontal-overflow"
+        ],
+        "issue_count": 7,
+        "serious": 3,
+        "moderate": 3,
+        "minor": 1
+      },
+      "keyboard": {
+        "task_target": "Contact us",
+        "task_status": "reachable",
+        "observed_focus_stops_min": 4,
+        "activation": {
+          "control": "fake-btn",
+          "expect": "not_keyboard_operable"
+        }
+      },
+      "reflow": {
+        "overflow_640": true,
+        "overflow_320": true
+      },
+      "axe": {
+        "expect_violations_min": 1,
+        "expect_rule_ids_any": [
+          "html-has-lang",
+          "image-alt",
+          "color-contrast",
+          "heading-order"
+        ]
+      }
+    },
+    "demo://accessible": {
+      "page_title_contains": "Accessible demo",
+      "legacy": {
+        "forbidden_issue_ids": [
+          "html-lang",
+          "image-alt",
+          "form-label",
+          "heading-order",
+          "custom-control"
+        ],
+        "horizontal_overflow_issue": false
+      },
+      "keyboard": {
+        "task_target": "Contact us",
+        "task_status": "reachable",
+        "observed_focus_stops_min": 4,
+        "activation": {
+          "control": "add-to-cart",
+          "expect": "activated"
+        }
+      },
+      "reflow": {
+        "overflow_640": false,
+        "overflow_320": false
+      },
+      "axe": {
+        "expect_selected_rules_pass": [
+          "html-has-lang",
+          "image-alt",
+          "label",
+          "button-name",
+          "color-contrast"
+        ]
+      }
+    }
+  }
+}

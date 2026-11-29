@@ -42,6 +42,7 @@ jobs:
       - name: Run automated tests
         env:
           DATABASE_PATH: ${{ runner.temp }}/synth-a11y-ci-scans.sqlite3
+          EVIDENCE_DIR: ${{ runner.temp }}/synth-a11y-ci-evidence
           # Ensure Gemini is never required in CI.
           GEMINI_API_KEY: ""
         run: python -m pytest -q

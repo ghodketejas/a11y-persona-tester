@@ -1,0 +1,21 @@
+Synth A11y — Third-Party Notices
+================================
+
+This file summarizes third-party components bundled or required by Synth A11y.
+It is not legal advice. Full license texts for vendored components live next to
+those files.
+
+-------------------------------------------------------------------------------
+axe-core 4.14.1
+-------------------------------------------------------------------------------
+Copyright (c) Deque Systems, Inc.
+License: Mozilla Public License 2.0 (MPL-2.0)
+Location: app/vendor/axe-core/
+Files: axe.min.js, LICENSE, LICENSE-3RD-PARTY.txt, package.json, PROVENANCE.txt
+Source: https://github.com/dequelabs/axe-core
+Notes: Vendored for offline, deterministic accessibility audits. Runtime does
+not fetch axe from a CDN. AXE® and related marks are trademarks of Deque
+Systems, Inc. Findings are automated heuristics, not WCAG certification.
+
+See app/vendor/axe-core/LICENSE and LICENSE-3RD-PARTY.txt for complete terms.
+-------------------------------------------------------------------------------

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Accessible demo – designed to pass selected checks</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; max-width: 40rem; color: #111; background: #fff; }
+    a:focus, button:focus, input:focus { outline: 3px solid #005fcc; outline-offset: 2px; }
+    label { display: block; margin-top: 12px; font-weight: 600; }
+    input { display: block; margin-top: 4px; width: 100%; max-width: 20rem; }
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+    img { max-width: 100%; height: auto; }
+    #status { margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <!-- Designed to pass selected automated checks. NOT a WCAG conformance claim. -->
+  <header>
+    <h1>Accessible demo shop</h1>
+    <nav aria-label="Primary">
+      <a href="#products">Browse items</a>
+      <a href="#contact">Contact us</a>
+    </nav>
+  </header>
+  <main class="stack">
+    <section id="products" aria-labelledby="products-heading">
+      <h2 id="products-heading">Popular products</h2>
+      <img
+        src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='72'%3E%3Crect width='120' height='72' fill='%234a7'%3E%3C/rect%3E%3C/svg%3E"
+        alt="Green product sample card">
+      <p>Example keyboard with sufficient contrast.</p>
+    </section>
+    <section id="contact" aria-labelledby="contact-heading">
+      <h2 id="contact-heading">Contact us</h2>
+      <form>
+        <label for="full-name">Full name</label>
+        <input type="text" id="full-name" name="full-name" autocomplete="name">
+        <label for="email">Email address</label>
+        <input type="email" id="email" name="email" autocomplete="email">
+        <button type="button" id="send-message">Send message</button>
+      </form>
+    </section>
+    <section aria-labelledby="cart-heading">
+      <h2 id="cart-heading">Cart actions</h2>
+      <button type="button" id="add-to-cart"
+        onclick="document.getElementById('activation-status').textContent='Added!'; document.getElementById('activation-status').dataset.state='added';">
+        Add to cart
+      </button>
+      <p id="activation-status" data-state="idle" role="status">Activation idle</p>
+    </section>
+  </main>
+</body>
+</html>
