@@ -90,7 +90,7 @@ cd synth-a11y
 
 Tests stay offline: empty Gemini key, temp SQLite DB, temp evidence dir, controlled HTML fixtures only. No live Gemini or external-site calls: AI-planner tests use in-process test doubles and a mocked HTTP transport. URL/DNS safety tests use mocked resolvers (no live DNS).
 
-Reference result (Windows 10.0.26300, Python 3.13, v0.7.0): **818 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant). One third-party deprecation warning from Starlette's `TestClient` is expected. Linux CI for this commit has not run yet. The last Linux run on merged Checkpoint 7 (`004f777`, run `46306949067`) was 813 passed.
+Reference result (Windows 10.0.26300, Python 3.13, v0.7.0): **819 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant). One third-party deprecation warning from Starlette's `TestClient` is expected. Linux CI for Checkpoint 8 at `22abb1b` (run `46314354052`) was 819 passed. The page does not use document-level overflow clipping to hide wide content.
 
 ### Optional Gemini (summary, persona drafts, AI task planner)
 

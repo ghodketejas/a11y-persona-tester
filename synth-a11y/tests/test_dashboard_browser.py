@@ -111,22 +111,40 @@ def _overflow(page) -> dict:
     return page.evaluate(
         """() => {
           const root = document.documentElement;
-          const wide = [];
+          const view = root.clientWidth;
+          const escaped = [];
           document.querySelectorAll('body *').forEach(node => {
-            if (node.scrollWidth > root.clientWidth + 1) {
-              wide.push({
+            if (node.classList.contains('visually-hidden')) return;
+            const rect = node.getBoundingClientRect();
+            if (rect.width === 0 && rect.height === 0) return;
+            const sticksOut = rect.right > view + 1 || rect.left < -1;
+            if (!sticksOut) return;
+            let parent = node.parentElement;
+            let contained = false;
+            while (parent) {
+              const overflow = getComputedStyle(parent).overflowX;
+              if (overflow === 'auto' || overflow === 'scroll') {
+                const box = parent.getBoundingClientRect();
+                contained = box.left >= -1 && box.right <= view + 1;
+                break;
+              }
+              parent = parent.parentElement;
+            }
+            if (!contained) {
+              escaped.push({
                 tag: node.tagName,
                 id: node.id || '',
                 className: String(node.className).slice(0, 60),
-                width: node.scrollWidth
+                left: Math.round(rect.left),
+                right: Math.round(rect.right)
               });
             }
           });
-          wide.sort((left, right) => right.width - left.width);
           return {
+            overflowX: getComputedStyle(root).overflowX,
             scrollWidth: root.scrollWidth,
-            clientWidth: root.clientWidth,
-            wide: wide.slice(0, 6)
+            clientWidth: view,
+            escaped: escaped.slice(0, 8)
           };
         }"""
     )
@@ -134,7 +152,9 @@ def _overflow(page) -> dict:
 
 def _assert_no_page_overflow(page, label: str) -> None:
     box = _overflow(page)
+    assert box["overflowX"] == "visible", f"{label}: page overflow is {box['overflowX']}"
     assert box["scrollWidth"] <= box["clientWidth"] + 1, f"{label}: {box}"
+    assert box["escaped"] == [], f"{label}: content outside the viewport is not in a scroll region: {box['escaped']}"
 
 
 def _active_id(page) -> str:
@@ -477,3 +497,68 @@ def test_back_button_restores_overview_and_errors_are_not_empty(browser_page):
         "() => document.getElementById('history').innerText.includes('Scan history is unavailable')"
     )
     assert "No scans are stored" not in page.locator("#history").inner_text()
+
+
+def test_export_keeps_the_original_report_and_does_not_repeat(browser_page):
+    """The download stays tied to the report that was on screen when export started."""
+    page, origin = browser_page
+    first = httpx.post(f"{origin}/api/reports", json={"persist": True}, timeout=30)
+    second = httpx.post(f"{origin}/api/reports", json={"persist": True}, timeout=30)
+    assert first.status_code == 200 and second.status_code == 200
+    report_a = first.json()["report_id"]
+    report_b = second.json()["report_id"]
+    page.goto(f"{origin}#history")
+    page.locator("#report-history .history-row", has_text=report_a).click()
+    page.wait_for_function(
+        "id => document.getElementById('displayed-report-id')?.textContent.trim() === id",
+        arg=report_a,
+    )
+
+    held = {}
+
+    def hold_export(route):
+        if route.request.method == "GET" and "/export" in route.request.url:
+            held.setdefault("urls", []).append(route.request.url)
+            if "route" not in held:
+                held["route"] = route
+                return
+            route.abort()
+            return
+        route.continue_()
+
+    page.route("**/api/reports/**", hold_export)
+    page.locator("#report-export-json").click()
+    page.wait_for_function("() => document.getElementById('report-export-json').disabled")
+    assert page.locator("#report-export-json").get_attribute("aria-busy") == "true"
+    page.locator("#report-export-json").click(force=True)
+    page.locator("#report-export-html").click(force=True)
+    assert held["urls"] == [url for url in held["urls"] if report_a in url]
+    assert len(held["urls"]) == 1
+
+    page.locator('[data-nav="history"]').click()
+    page.locator("#report-history .history-row", has_text=report_b).click()
+    page.wait_for_function(
+        "id => document.getElementById('displayed-report-id')?.textContent.trim() === id",
+        arg=report_b,
+    )
+    held["route"].continue_()
+    page.wait_for_function(
+        "id => document.getElementById('report-status').textContent.includes(id)",
+        arg=report_a,
+    )
+    assert report_b not in page.locator("#report-status").inner_text()
+    assert page.locator("#report-export-json").get_attribute("aria-busy") is None
+
+    def fail_export(route):
+        if route.request.method == "GET" and "/export" in route.request.url:
+            route.abort()
+            return
+        route.continue_()
+
+    page.unroute("**/api/reports/**")
+    page.route("**/api/reports/**", fail_export)
+    page.locator("#report-export-json").click()
+    page.wait_for_function(
+        "() => document.getElementById('report-status').textContent.includes('did not reach the server')"
+    )
+    assert page.locator("#report-export-json").is_enabled()

@@ -27,6 +27,7 @@
   let activeScan = null;
   let displayedReport = null;
   let exportMode = 'none';
+  let exportInFlight = false;
   let suppressSelectionEdit = false;
   let scanViewToken = 0;
   let taskViewToken = 0;
@@ -1165,7 +1166,7 @@
       ['report-export-html', 'HTML'],
       ['report-export-csv', 'CSV'],
     ];
-    const enabled = Boolean(displayedReport && safeId(displayedReport.report_id) && (exportMode === 'matched' || exportMode === 'snapshot'));
+    const enabled = !exportInFlight && Boolean(displayedReport && safeId(displayedReport.report_id) && (exportMode === 'matched' || exportMode === 'snapshot'));
     buttons.forEach(([id, format]) => {
       const button = byId(id);
       button.disabled = !enabled;
@@ -1260,32 +1261,56 @@
     }
   }
 
+  function exportButtons() {
+    return ['report-export-json', 'report-export-html', 'report-export-csv'].map(byId);
+  }
+
   async function exportDisplayed(format) {
+    if (exportInFlight) return;
     if (!displayedReport || !safeId(displayedReport.report_id) || (exportMode !== 'matched' && exportMode !== 'snapshot')) {
       setStatus(byId('report-status'), 'State: error. Export is disabled until a saved report matches what the buttons claim.', true, true);
       return;
     }
-    const response = await fetch(`/api/reports/${encodeURIComponent(displayedReport.report_id)}/export?format=${encodeURIComponent(format)}`);
-    if (!response.ok) {
-      let detail = `Download failed: HTTP ${response.status}`;
+    const reportId = displayedReport.report_id;
+    const exportUrl = `/api/reports/${encodeURIComponent(reportId)}/export?format=${encodeURIComponent(format)}`;
+    exportInFlight = true;
+    exportButtons().forEach(button => {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+    });
+    try {
+      let response;
       try {
-        const data = await response.json();
-        detail = formatErrorDetail(data.detail) || detail;
-      } catch (error) { /* keep HTTP status */ }
-      setStatus(byId('report-status'), `State: error. ${detail}`, true, true);
-      return;
+        response = await fetch(exportUrl);
+      } catch (error) {
+        setStatus(byId('report-status'), `State: error. Export of saved report ${reportId} did not reach the server. The page did not retry.`, true, true);
+        return;
+      }
+      if (!response.ok) {
+        let detail = `Download failed: HTTP ${response.status}`;
+        try {
+          const data = await response.json();
+          detail = formatErrorDetail(data.detail) || detail;
+        } catch (error) { /* keep HTTP status */ }
+        setStatus(byId('report-status'), `State: error. Export of saved report ${reportId} failed. ${detail}`, true, true);
+        return;
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get('Content-Disposition') || '';
+      const match = /filename="(synth-a11y-report\.(?:json|html|csv))"/.exec(disposition);
+      const filename = match ? match[1] : `synth-a11y-report.${format}`;
+      const url = URL.createObjectURL(blob);
+      const link = el('a', {attrs: {href: url, download: filename}});
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus(byId('report-status'), `Downloaded ${filename} for saved report ${reportId}.`, false, true);
+    } finally {
+      exportInFlight = false;
+      exportButtons().forEach(button => button.removeAttribute('aria-busy'));
+      updateExportButtons();
     }
-    const blob = await response.blob();
-    const disposition = response.headers.get('Content-Disposition') || '';
-    const match = /filename="(synth-a11y-report\.(?:json|html|csv))"/.exec(disposition);
-    const filename = match ? match[1] : `synth-a11y-report.${format}`;
-    const url = URL.createObjectURL(blob);
-    const link = el('a', {attrs: {href: url, download: filename}});
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setStatus(byId('report-status'), `Downloaded ${filename} for saved report ${displayedReport.report_id}.`, false, true);
   }
 
   function renderComparison(report) {
