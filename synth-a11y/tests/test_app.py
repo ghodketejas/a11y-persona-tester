@@ -45,7 +45,7 @@ def test_health():
     payload = response.json()
     assert payload["ok"] is True
     assert payload["app"] == "Synth A11y"
-    assert payload["version"] == "0.6.0"
+    assert payload["version"] == "0.7.0"
     assert DEMO_URL in payload["fixtures"]
     assert DEMO_ACCESSIBLE in payload["fixtures"]
 
@@ -65,8 +65,10 @@ def test_static_assets_served():
     assert "color-scheme" in css.text
     assert js.status_code == 200
     assert "jsonFetch" in js.text
-    assert "escapeHtml" in js.text
-    assert "innerHTML" in js.text  # used only with escaped content
+    assert "textContent" in js.text
+    assert "innerHTML" not in js.text
+    assert "eval(" not in js.text
+    assert "document.write" not in js.text
 
 
 def test_personas_endpoint():
@@ -143,7 +145,7 @@ def test_demo_scan_legacy_baseline():
     assert result["ai_status"] == "not_requested"
     assert result["ai_summary"] is None
     assert result["schema_version"] == "2.0"
-    assert result["app_version"] == "0.6.0"
+    assert result["app_version"] == "0.7.0"
     assert client.get("/api/scans/" + result["id"]).status_code == 200
     assert any(x["id"] == result["id"] for x in client.get("/api/scans").json())
 
@@ -531,11 +533,12 @@ def test_axe_engine_failure_is_not_a_pass(monkeypatch):
 def test_dashboard_escapes_untrusted_issue_text():
     js = Path(__file__).resolve().parents[1] / "app" / "static" / "app.js"
     text = js.read_text(encoding="utf-8")
-    assert "function escapeHtml" in text
-    assert "escapeHtml(issue.title)" in text
-    assert "escapeHtml(issue.help" in text
+    assert "textContent" in text
+    assert "innerHTML" not in text
+    assert "eval(" not in text
+    assert "document.write" not in text
     # Help URLs are allowlisted to Deque, not arbitrary injection.
-    assert "dequeuniversity" in text
+    assert "dequeuniversity.com" in text
 
 
 def test_source_counts_not_conflated():

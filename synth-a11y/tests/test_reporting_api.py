@@ -38,7 +38,7 @@ async def test_generate_report_from_stored_runs_and_export(monkeypatch):
     assert generated.status_code == 200
     body = generated.json()
     assert body["schema_version"] == "1.0"
-    assert body["app_version"] == "0.6.0"
+    assert body["app_version"] == "0.7.0"
     assert scan_id in body["selection"]["loaded_scan_ids"]
     assert record.run_id in body["selection"]["loaded_task_run_ids"]
     assert body["metrics"]["completion"]["denominator"] == 1
@@ -122,14 +122,50 @@ def test_rejects_oversized_and_invalid_bodies():
 
 def test_health_advertises_reporting_contract():
     health = client.get("/api/health").json()
-    assert health["version"] == "0.6.0"
+    assert health["version"] == "0.7.0"
     assert health["reporting"]["schema_version"] == "1.0"
     assert health["reporting"]["import"] == "deferred"
+
+
+def test_saved_report_list_is_metadata_only_and_marks_corrupt_rows():
+    created = client.post("/api/reports", json={"persist": True})
+    assert created.status_code == 200
+    report_id = created.json()["report_id"]
+    listed = client.get("/api/reports")
+    assert listed.status_code == 200
+    body = listed.json()
+    assert body["limit"] == 20
+    row = body["reports"][0]
+    assert row["report_id"] == report_id
+    assert row["readable"] is True
+    assert row["schema_version"] == "1.0"
+    assert "document" not in row
+    assert "findings" not in row
+    assert "recommendations" not in row
+
+    conn = database._connect()
+    try:
+        conn.execute(
+            "INSERT INTO results_reports(id, created_at, document) VALUES(?,?,?)",
+            ("corruptreport01", "2020-01-01T00:00:00+00:00", "{"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    again = client.get("/api/reports?limit=30").json()["reports"]
+    corrupt = next(item for item in again if item["report_id"] == "corruptreport01")
+    assert corrupt["readable"] is False
+    assert corrupt["error"] == "unreadable_document"
+    assert client.get("/api/reports?limit=0").status_code == 422
+    assert client.get("/api/reports?limit=31").status_code == 422
+    only = client.get("/api/reports?limit=1").json()
+    assert len(only["reports"]) == 1
+    assert only["reports"][0]["report_id"] == report_id
 
 
 def test_ui_includes_results_reporting_controls():
     page = client.get("/")
     assert page.status_code == 200
-    assert "RESULTS REPORTS" in page.text
+    assert "History and exports" in page.text
     assert "report-generate-btn" in page.text
-    assert "v0.6" in page.text
+    assert "v0.7.0" in page.text

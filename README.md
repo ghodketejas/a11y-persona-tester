@@ -4,7 +4,7 @@
 
 Senior Design project that helps UX and accessibility teams find potential usability barriers early by evaluating websites through synthetic accessibility needs (keyboard, screen-reader compatibility heuristics, low-vision reflow) and turning evidence into actionable reports.
 
-> **Scope:** Version **0.6.0** adds **evidence-grounded comparative reporting** on top of the 0.5.0 opt-in AI planner and 0.4.0 persona-constrained task runner. Select stored scans and task runs to produce deduplicated findings, priorities, completion metrics, matched persona/planner comparisons, recommendations and safe exports. Reporting is read-only: it does not start scans, task runs, browsers or model calls. Task runs still use offline synthetic fixtures only. This is not a real screen reader, not WCAG certification, and not a simulation of people with disabilities — it is an accessibility-testing approximation. Generic scans remain separate from task runs.
+> **Scope:** Version **0.7.0** is the local dashboard for the workflows already built in 0.3.0–0.6.0. You can scan an authorized page or offline fixture, review personas, run a catalog task, read verified outcomes and evidence, compare stored records, reopen history, and export the saved report without calling the API by hand. Task runs still use offline synthetic fixtures only. Reporting does not start a browser or a model. This is not a real screen reader, not WCAG certification, and not a simulation of people with disabilities — it is an accessibility-testing approximation. Generic scans remain separate from persona task runs. Live model evaluation is not part of this version.
 
 **Links**
 - Landing page: [ghodketejas.github.io/a11y-persona-tester](https://ghodketejas.github.io/a11y-persona-tester/)
@@ -62,6 +62,25 @@ Open **http://127.0.0.1:8000** and run an offline fixture:
 
 Suggested target label: `Contact us`.
 
+### Local dashboard
+
+Open http://127.0.0.1:8000. The header moves between six views. The page keeps what you already typed when you switch views, and the address bar hash (`#scan`, `#personas`, `#tasks`, `#results`, `#history`) is updated so Back returns to the previous view.
+
+| View | What you do there |
+|---|---|
+| Overview | See how many recent records the server returned, then start a scan or a task. A failed count stays “unavailable”; it is not shown as zero. |
+| Scan website | Generic scanner. Buttons fill `demo://inaccessible` and `demo://accessible`. Any other target must be a public http(s) URL you are allowed to test. The target label only checks Tab reach. Persona checkboxes are metadata and do not change the scan. |
+| Personas | Read built-in and custom profiles, including effective restrictions. Custom profiles can only remove actions, keys, or range that the selected base already has. AI drafts stay inactive until you review and accept them. Discard asks for confirmation. Built-ins cannot be edited. |
+| Task runs | Pick one active persona and one catalog task. Deterministic planning is the default. AI mode is a separate opt-in and is unavailable until the server reports a configured provider. Ready does not prove a live call will succeed. |
+| Results | Scan findings, the task outcome, or a comparative report. Counts come from the stored record. The page does not recompute priorities or completion. |
+| History and exports | Reopen recent scans (limit 50), task runs (limit 50), and saved reports (limit 30). Opening a report does not create a new one. |
+
+Scan and task requests are synchronous. The page shows idle, validating, running, completed, or error, plus elapsed time measured in the browser. It does not show a percentage, the current browser step, or a cancel control. Those are not available. If the network fails, refresh history before trying again. The page does not retry on its own. One task run at a time; a second request receives HTTP 429.
+
+Exports of a comparative report download the saved snapshot on screen (`GET /api/reports/{id}/export`). If you change the checkboxes after that, the export buttons turn off until you generate again, so a download cannot be mistaken for the new selection. A single task run can be saved as a one-run comparative report from its outcome. Scan JSON is the scan currently open in the page. Screenshots are loaded only from the same-origin evidence routes for that record.
+
+To check the dashboard itself, the suite includes `tests/test_dashboard_browser.py`. It launches the app on loopback with a temporary database, drives Chromium with the keyboard, and runs the vendored axe-core build. That is an automated self-check, not a certification and not a test with assistive technology or disabled users.
+
 ### Automated tests
 
 ```powershell
@@ -71,7 +90,7 @@ cd synth-a11y
 
 Tests stay offline: empty Gemini key, temp SQLite DB, temp evidence dir, controlled HTML fixtures only. No live Gemini or external-site calls: AI-planner tests use in-process test doubles and a mocked HTTP transport. URL/DNS safety tests use mocked resolvers (no live DNS).
 
-Reference result (Windows 10.0.26300, Python 3.13): **764 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant). One third-party deprecation warning from Starlette's `TestClient` is expected.
+Reference result (Windows 10.0.26300, Python 3.13, v0.7.0): **818 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant). One third-party deprecation warning from Starlette's `TestClient` is expected. Linux CI for this commit has not run yet. The last Linux run on merged Checkpoint 7 (`004f777`, run `46306949067`) was 813 passed.
 
 ### Optional Gemini (summary, persona drafts, AI task planner)
 
@@ -208,7 +227,7 @@ POST /api/task-runs
 { "task_id": "form-request-accessible", "persona_id": "keyboard" }
 ```
 
-Expected: `success` after 10 trace steps (6 interactions, 4 observations, 0 denials). The same task as a `keyboard` persona without `text_entry` ends `policy_denied` with the denied attempt in the trace. In the dashboard use section **03 / TASK RUNS**.
+Expected: `success` after 10 trace steps (6 interactions, 4 observations, 0 denials). The same task as a `keyboard` persona without `text_entry` ends `policy_denied` with the denied attempt in the trace. In the dashboard use **Task runs**.
 
 ### Evidence and retention
 
@@ -245,7 +264,7 @@ Checkpoint 6 lets a model plan task runs. The model can only **propose one step 
 ### Turning it on, and what is shared
 
 1. Configure `GEMINI_API_KEY` in `synth-a11y/.env` (see [Optional Gemini](#optional-gemini-summary-persona-drafts-ai-task-planner)) and restart.
-2. In **03 / TASK RUNS** choose **AI planner**, or send `"planner_mode": "ai"` to `POST /api/task-runs`.
+2. In **Task runs** choose **AI planner**, or send `"planner_mode": "ai"` to `POST /api/task-runs`.
 
 Without a key, or with `AGENT_AI_DISABLED=1` or an invalid model id, an AI request is refused with HTTP 503 (`AI_PLANNER_NOT_CONFIGURED`, `AI_PLANNER_DISABLED`, `AI_PLANNER_MISCONFIGURED`) before any browser starts. Deterministic runs never read the key or build a provider. `/api/health` and `/api/tasks` report readiness, never the key.
 
@@ -308,7 +327,7 @@ Automated tests never call a live provider. AI-mode tests use test doubles (`syn
 - The boundary between planner code and the executor is an API boundary inside one Python process, not memory isolation or a sandbox against malicious Python. The untrusted part is the model's output, which is handled purely as data; planner code is reviewed like the rest of the app.
 - Reviewed offline fixtures only. The AI planner does not make external sites safe to automate, and external task runs are still refused.
 - Provider latency counts toward the 20 s run budget, so slow live responses can end a run as `timeout`.
-- Not in 0.6.0: polished dashboard redesign (Checkpoint 8), live research evaluation (Checkpoint 9) and deployment.
+- Not in 0.7.0: live research evaluation (Checkpoint 9) and release packaging (Checkpoint 10). The dashboard does not add a job queue, cancellation, or a live step stream.
 
 ### Planner boundary (audited, applies to both planners)
 
@@ -335,16 +354,16 @@ synth-a11y/               App (FastAPI, Playwright, personas, task runner + Scop
 synth-a11y/THIRD_PARTY_NOTICES.txt
 ```
 
-## Results reporting (0.6.0)
+## Results reporting (0.6.0, shown in the 0.7.0 dashboard)
 
-Checkpoint 7 turns stored scan reports and task-run records into a reproducible results report (report schema **1.0**, separate from scan schema 2.0 and task-run schema 1.1).
+Checkpoint 7 turns stored scan reports and task-run records into a reproducible results report (report schema **1.0**, separate from scan schema 2.0 and task-run schema 1.1). Checkpoint 8 displays that report and adds a bounded read-only list of saved snapshots. It does not change dedup, priority, or metric rules.
 
 ### Workflow
 
 1. Run scans and/or offline task runs as before (deterministic default, optional AI planner).
-2. Open **06 / RESULTS REPORTS** on the dashboard, or call the reporting API.
+2. Open **Results** on the dashboard, or call the reporting API.
 3. Select explicit stored scan ids and task-run ids (bounded: 20 scans, 50 runs).
-4. Generate a report, inspect findings/groups/metrics/comparisons, then export JSON, HTML or CSV.
+4. Choose **Generate and save report**. The page stores that snapshot and exports only that snapshot. Changing the checkboxes disables export until you save again. History can reopen the same snapshot; a stale membership returns HTTP 409 and is not rebuilt.
 
 ### Endpoints
 
@@ -352,8 +371,9 @@ Checkpoint 7 turns stored scan reports and task-run records into a reproducible 
 |---|---|---|
 | `POST` | `/api/reports/generate` | Build a report from a selection (read-only; `persist` optional) |
 | `POST` | `/api/reports` | Same as generate; use `persist: true` to store an immutable snapshot |
+| `GET` | `/api/reports?limit=` | Recent saved reports as metadata only (1–30). Does not rebuild a report |
 | `GET` | `/api/reports/{id}` | Load a saved snapshot (fails closed if membership is stale) |
-| `POST` | `/api/reports/export` | Export JSON / HTML / CSV for a selection |
+| `POST` | `/api/reports/export` | Export JSON / HTML / CSV for a selection (API clients; the dashboard uses the saved-snapshot route) |
 | `GET` | `/api/reports/{id}/export` | Export a saved snapshot |
 
 ### Metric definitions
@@ -387,6 +407,7 @@ Reporting aggregates existing stored records and reviewed fixtures. Automated te
 - Optional constrained AI persona **drafts** (review before use)
 - Deterministic persona-constrained task runs on offline fixtures (navigation, synthetic form, information retrieval) with Scope Guard, independent verification, and stored traces
 - Opt-in AI planner for the same task runs (provider-agnostic interface, Gemini adapter, strict one-step protocol, bounded budgets, `planner_error` status, sanitized diagnostics); live model behaviour not yet verified
+- Local dashboard for scan setup, persona review, task runs, evidence, comparisons, history, and snapshot export
 - Comparative results reporting over stored scans and task runs (dedup, priority, linkage, metrics, comparisons, recommendations, JSON/HTML/CSV export)
 - Keyboard Tab/Shift+Tab probes and fixture activation checks
 - Narrow-viewport overflow checks (640px and 320px)

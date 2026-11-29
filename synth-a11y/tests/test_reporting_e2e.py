@@ -79,7 +79,7 @@ async def test_end_to_end_offline_report_sample():
     report = build_results_report(request)
     save_results_report(report)
 
-    assert report["app_version"] == "0.6.0"
+    assert report["app_version"] == "0.7.0"
     assert report["source_finding_count"] >= 14
     assert report["deduplicated_group_count"] >= 1
     assert report["metrics"]["completion"]["numerator"] == 1
