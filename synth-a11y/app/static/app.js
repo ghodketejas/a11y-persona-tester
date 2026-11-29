@@ -4,6 +4,7 @@
   const form = byId('scan-form');
   const status = byId('status');
   let activeScan = null;
+  let library = [];
 
   function escapeHtml(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -12,8 +13,19 @@
     status.textContent = message;
     status.classList.toggle('error', error);
   }
+  function setGenStatus(message, error=false) {
+    const el = byId('persona-gen-status');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.toggle('error', error);
+  }
   function formatErrorDetail(detail) {
     if (typeof detail === 'string') return detail;
+    if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+      if (detail.reason || detail.status) {
+        return `${detail.status || 'error'}: ${detail.reason || 'request failed'}`;
+      }
+    }
     if (Array.isArray(detail)) {
       return detail.map(item => item.msg || JSON.stringify(item)).join('; ') || `Request failed`;
     }
@@ -31,6 +43,11 @@
       throw new Error(formatErrorDetail(data.detail) || `Request failed: HTTP ${r.status}`);
     }
     return data;
+  }
+  function selectedPersonaIds() {
+    return Array.from(document.querySelectorAll('input[name="persona-select"]:checked'))
+      .map(el => el.value)
+      .filter(Boolean);
   }
   function wcagLabel(issue) {
     const wcag = issue.wcag || {};
@@ -87,12 +104,18 @@
     const axeWarn = axe.status && axe.status !== 'ok'
       ? `<p class="task-desc">Audit engine did not complete successfully — this is <strong>not</strong> a clean pass.</p>`
       : '';
+    const selection = scan.persona_selection;
+    let selectionHtml = '<p class="task-desc">Persona selection: none (default generic scan).</p>';
+    if (selection && selection.selected_persona_ids && selection.selected_persona_ids.length) {
+      selectionHtml = `<p class="task-desc">Persona selection (metadata only): <strong>${escapeHtml(selection.selected_persona_ids.join(', '))}</strong>. Governs execution: <strong>${escapeHtml(String(!!selection.governs_execution))}</strong>.</p>`;
+    }
     return `<p class="task-desc">Schema ${escapeHtml(scan.schema_version||'1.x')} · app ${escapeHtml(scan.app_version||'0.1.0')}</p>
       <p class="task-desc">Legacy findings: <strong>${escapeHtml(s.legacy_issue_count ?? 'n/a')}</strong> · axe violations: <strong>${escapeHtml(s.axe_violations ?? 0)}</strong> · incomplete: <strong>${escapeHtml(s.axe_incomplete ?? s.incomplete_count ?? 0)}</strong></p>
       <p class="task-desc">Combined report rows: <strong>${escapeHtml(s.combined_finding_rows ?? s.total_issues ?? 0)}</strong> (not unique violations)</p>
       <p class="task-desc">axe-core: ${axeStatus} ${axe.version?('(v'+escapeHtml(axe.version)+')'):''}${axe.error?(' — '+escapeHtml(axe.error)):''}</p>
       ${axeWarn}
       <p class="task-desc">Reflow 640px overflow: <strong>${escapeHtml(String(!!legacy640.horizontal_overflow))}</strong> · 320px overflow: <strong>${escapeHtml(String(!!at320.horizontal_overflow))}</strong></p>
+      ${selectionHtml}
       <p class="task-desc">Source counts stay separate (legacy vs axe). Overlaps may appear twice — combined rows ≠ unique violations.</p>`;
   }
   function renderEvidence(scan) {
@@ -107,6 +130,90 @@
       }
       return `<p class="task-desc">${escapeHtml(item.id||'evidence')}: ${escapeHtml(item.status||'')} ${escapeHtml(item.reason||'')}</p>`;
     }).join('');
+  }
+  function capabilitySummary(caps) {
+    if (!caps) return '';
+    const actions = (caps.allowed_actions || []).slice(0, 8).join(', ');
+    return `Actions: ${actions}${(caps.allowed_actions||[]).length > 8 ? '…' : ''}. Pointer: ${caps.pointer_permitted ? 'yes' : 'no'}. DOM shortcuts: ${caps.programmatic_dom_shortcuts ? 'yes' : 'no'}. Visual-only: ${caps.visual_only_observation ? 'yes' : 'no'}.`;
+  }
+  function renderLibrary() {
+    const el = byId('persona-library');
+    if (!el) return;
+    if (!library.length) {
+      el.innerHTML = '<p class="empty-copy">Loading personas…</p>';
+      return;
+    }
+    el.innerHTML = library.map(p => {
+      const draft = p.review_status === 'draft';
+      const discarded = p.review_status === 'discarded';
+      const selectable = p.review_status === 'active';
+      const checkbox = selectable
+        ? `<label class="persona-select"><input type="checkbox" name="persona-select" value="${escapeHtml(p.id)}"> Select for scan metadata</label>`
+        : `<span class="persona-select muted">${draft ? 'Draft — accept before use' : 'Not selectable'}</span>`;
+      const actions = draft
+        ? `<div class="persona-actions"><button type="button" class="text-button" data-accept="${escapeHtml(p.id)}">Accept draft</button><button type="button" class="text-button" data-discard="${escapeHtml(p.id)}">Discard</button></div>`
+        : (p.provenance !== 'built_in' && !discarded
+          ? `<div class="persona-actions"><button type="button" class="text-button" data-discard="${escapeHtml(p.id)}">Discard</button></div>`
+          : '');
+      return `<article class="persona-card" data-persona-id="${escapeHtml(p.id)}">
+        <span class="persona-icon" aria-hidden="true">${p.base_profile_id==='keyboard'?'⌨':p.base_profile_id==='low_vision'?'◫':'◉'}</span>
+        <span class="persona-num">${escapeHtml((p.provenance||'').replace('_',' '))}</span>
+        <h3>${escapeHtml(p.display_name || p.name)}</h3>
+        <p>${escapeHtml(p.needs||'')}</p>
+        <p class="task-desc">${escapeHtml(p.limitations||'')}</p>
+        <p class="task-desc">${escapeHtml(capabilitySummary(p.capabilities))}</p>
+        ${checkbox}
+        <button type="button" class="text-button" data-inspect="${escapeHtml(p.id)}">Inspect details</button>
+        ${actions}
+        <span class="persona-footer">${escapeHtml(p.id)} · ${escapeHtml(p.review_status||'')}</span>
+      </article>`;
+    }).join('');
+    el.querySelectorAll('[data-inspect]').forEach(btn => btn.addEventListener('click', () => inspectPersona(btn.getAttribute('data-inspect'))));
+    el.querySelectorAll('[data-accept]').forEach(btn => btn.addEventListener('click', () => acceptPersona(btn.getAttribute('data-accept'))));
+    el.querySelectorAll('[data-discard]').forEach(btn => btn.addEventListener('click', () => discardPersona(btn.getAttribute('data-discard'))));
+  }
+  async function inspectPersona(id) {
+    try {
+      const detail = await jsonFetch('/api/personas/' + encodeURIComponent(id));
+      const panel = byId('persona-detail');
+      panel.innerHTML = `<div class="report-panel"><h3>${escapeHtml(detail.display_name || detail.name)}</h3>
+        <p class="task-desc"><strong>Provenance:</strong> ${escapeHtml(detail.provenance)} · <strong>Status:</strong> ${escapeHtml(detail.review_status)} · <strong>Base:</strong> ${escapeHtml(detail.base_profile_id)}</p>
+        <p class="task-desc">${escapeHtml(detail.method||'')}</p>
+        <p class="task-desc">${escapeHtml(detail.limitations||'')}</p>
+        <p class="task-desc">${escapeHtml(detail.policy_note||'')}</p>
+        <pre class="persona-pre">${escapeHtml(JSON.stringify(detail.capabilities||{}, null, 2))}</pre></div>`;
+    } catch (e) {
+      setStatus(e.message, true);
+    }
+  }
+  async function refreshLibrary() {
+    try {
+      library = await jsonFetch('/api/personas/library');
+      renderLibrary();
+    } catch (e) {
+      const fallback = await jsonFetch('/api/personas');
+      library = fallback;
+      renderLibrary();
+      setStatus('Library endpoint unavailable; showing built-ins. ' + e.message, true);
+    }
+  }
+  async function acceptPersona(id) {
+    try {
+      await jsonFetch('/api/personas/' + encodeURIComponent(id) + '/accept', {method:'POST'});
+      setGenStatus('Draft accepted. You can select it for scan metadata.');
+      await refreshLibrary();
+    } catch (e) {
+      setGenStatus(e.message, true);
+    }
+  }
+  async function discardPersona(id) {
+    try {
+      await jsonFetch('/api/personas/' + encodeURIComponent(id), {method:'DELETE'});
+      setGenStatus('Persona discarded.');
+      await refreshLibrary();
+    } catch (e) {
+      setGenStatus(e.message, true);
+    }
   }
   function render(scan) {
     activeScan = scan;
@@ -150,13 +257,62 @@
     btn.querySelector('span').textContent = 'Scanning website…';
     setStatus('Launching Chromium and checking the page. This can take a few seconds.');
     try {
-      const data=await jsonFetch('/api/scans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:byId('site-url').value.trim(),task_target:byId('task-target').value.trim(),use_ai:byId('use-ai').checked})});
+      const data=await jsonFetch('/api/scans',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        url:byId('site-url').value.trim(),
+        task_target:byId('task-target').value.trim(),
+        use_ai:byId('use-ai').checked,
+        persona_ids:selectedPersonaIds(),
+      })});
       const rows = data.summary.combined_finding_rows ?? data.summary.total_issues;
       setStatus(`Finished. ${rows} combined report row(s) — not unique violations (${data.summary.legacy_issue_count ?? '?'} legacy · ${data.summary.axe_violations ?? 0} axe).`);
       render(data);
       await refreshHistory();
     } catch(err) {setStatus(err.message,true);} finally {btn.disabled=false;btn.querySelector('span').textContent='Run accessibility scan';}
   });
+  const customForm = byId('custom-persona-form');
+  if (customForm) {
+    customForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        await jsonFetch('/api/personas/custom', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            base_profile_id: byId('custom-base').value,
+            display_name: byId('custom-name').value.trim(),
+            disable_pointer: byId('custom-disable-pointer').checked,
+            disable_visual_observation: byId('custom-disable-visual').checked,
+          }),
+        });
+        byId('custom-name').value = '';
+        setGenStatus('Custom profile saved.');
+        await refreshLibrary();
+      } catch (err) {
+        setGenStatus(err.message, true);
+      }
+    });
+  }
+  const genForm = byId('generate-persona-form');
+  if (genForm) {
+    genForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      setGenStatus('Requesting constrained AI draft…');
+      try {
+        const result = await jsonFetch('/api/personas/generate', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            base_profile_id: byId('gen-base').value,
+            requirements: byId('gen-requirements').value.trim(),
+          }),
+        });
+        setGenStatus(`Draft created (${result.status}). Review and accept before selecting.`);
+        await refreshLibrary();
+      } catch (err) {
+        setGenStatus(err.message, true);
+      }
+    });
+  }
   byId('issue-filter').addEventListener('change',()=> {if(activeScan)renderIssues(activeScan);});
   byId('refresh-btn').addEventListener('click',refreshHistory);
   byId('download-btn').addEventListener('click',()=>{
@@ -167,5 +323,6 @@
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   });
+  refreshLibrary();
   refreshHistory();
 })();

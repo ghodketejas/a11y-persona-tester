@@ -45,7 +45,7 @@ def test_health():
     payload = response.json()
     assert payload["ok"] is True
     assert payload["app"] == "Synth A11y"
-    assert payload["version"] == "0.2.0"
+    assert payload["version"] == "0.3.0"
     assert DEMO_URL in payload["fixtures"]
     assert DEMO_ACCESSIBLE in payload["fixtures"]
 
@@ -74,6 +74,9 @@ def test_personas_endpoint():
     assert response.status_code == 200
     personas = response.json()
     assert {p["id"] for p in personas} == {"keyboard", "screen_reader", "low_vision"}
+    # Additive Checkpoint 4 fields must not break legacy consumers.
+    assert all("needs" in p and "method" in p and "name" in p for p in personas)
+    assert all("capabilities" in p and "provenance" in p for p in personas)
 
 
 @pytest.mark.parametrize("url", [
@@ -140,7 +143,7 @@ def test_demo_scan_legacy_baseline():
     assert result["ai_status"] == "not_requested"
     assert result["ai_summary"] is None
     assert result["schema_version"] == "2.0"
-    assert result["app_version"] == "0.2.0"
+    assert result["app_version"] == "0.3.0"
     assert client.get("/api/scans/" + result["id"]).status_code == 200
     assert any(x["id"] == result["id"] for x in client.get("/api/scans").json())
 
