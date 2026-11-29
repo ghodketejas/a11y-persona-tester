@@ -223,5 +223,6 @@ def test_dashboard_offers_an_explicit_ai_opt_in_with_a_data_sharing_notice():
     assert "checked" in html.split('value="deterministic"')[1][:40]  # deterministic stays the default
     script = client.get("/static/app.js").text
     assert "planner_mode" in script and "renderAgentSummary" in script
-    assert "escapeHtml(obs.claimed_value)" in script and "claim, not evidence" in script
+    assert "claimed_value" in script and "claim, not evidence" in script
+    assert "textContent" in script and "innerHTML" not in script
     assert "eval(" not in script and "document.write" not in script

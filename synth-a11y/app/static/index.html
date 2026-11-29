@@ -3,150 +3,282 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Synth A11y — Accessibility Studio</title>
+  <title>Synth A11y — Local dashboard</title>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
   <header class="topbar">
     <div class="container topinner">
-      <div class="logo" aria-label="Synth A11y home"><span class="logo-mark" aria-hidden="true">◈</span><span>Synth<span class="logo-accent">A11y</span></span></div>
-      <span class="top-meta"><span class="online-dot"></span> Senior Design Prototype <span class="version">v0.6</span></span>
+      <p class="logo"><span class="logo-mark" aria-hidden="true">◈</span><span>Synth<span class="logo-accent">A11y</span></span></p>
+      <p class="top-meta"><span class="version" id="app-version">v0.7.0</span> <span>Local prototype</span></p>
     </div>
+    <nav class="app-nav container" aria-label="Dashboard sections">
+      <button type="button" class="nav-button" data-nav="overview" aria-current="page">Overview</button>
+      <button type="button" class="nav-button" data-nav="scan">Scan website</button>
+      <button type="button" class="nav-button" data-nav="personas">Personas</button>
+      <button type="button" class="nav-button" data-nav="tasks">Task runs</button>
+      <button type="button" class="nav-button" data-nav="results">Results</button>
+      <button type="button" class="nav-button" data-nav="history">History and exports</button>
+    </nav>
   </header>
-  <main id="main" class="container">
-    <section class="hero">
-      <div class="eyebrow">SYNTH A11Y <span class="eyebrow-line"></span> AI-DRIVEN SYNTHETIC USER TESTING</div>
-      <h1>Better digital experiences<br><span>start with access.</span></h1>
-      <p class="hero-copy">Evaluate a website across accessibility needs, observe keyboard navigation, and turn technical findings into a useful report.</p>
-      <div class="hero-tags"><span>◉ axe-core + heuristics</span><span>⌨ Keyboard probes</span><span>▤ Evidence + history</span></div>
+  <main id="main" class="container" tabindex="-1">
+    <h1 class="visually-hidden">Synth A11y dashboard</h1>
+    <p id="app-announcer" class="visually-hidden" aria-live="polite"></p>
+
+    <section id="view-overview" data-view-panel="overview" aria-labelledby="overview-heading">
+      <div class="section-head">
+        <h2 id="overview-heading" tabindex="-1">Overview</h2>
+        <p class="quiet-label">Offline fixtures by default</p>
+      </div>
+      <p class="section-note">Synth A11y checks pages and offline practice tasks under stated interaction limits. It is an accessibility-testing approximation, not a simulation of disability, not a real screen reader, and not WCAG certification.</p>
+      <div class="action-row">
+        <button type="button" class="primary-button" id="goto-scan"><span>Start a website scan</span></button>
+        <button type="button" class="secondary-button" id="goto-tasks">Start a persona task</button>
+        <button type="button" class="secondary-button" id="goto-personas">Review personas</button>
+      </div>
+      <h3>Stored records</h3>
+      <p class="section-note">Counts below come from the local database responses. A failed request stays “unavailable” and is not shown as zero.</p>
+      <div id="overview-counts" class="metrics" aria-live="polite">
+        <p class="empty-copy">Loading stored-record counts…</p>
+      </div>
+      <h3>What this local app will and will not do</h3>
+      <ul class="task-list">
+        <li>Generic scans accept the offline examples or an authorized public http(s) URL. Persona checkboxes on a scan are metadata only.</li>
+        <li>Persona task runs use the reviewed offline catalog only. There is no control for an arbitrary external task URL.</li>
+        <li>Deterministic planning is the default. AI summaries, persona drafts, and the AI planner are separate opt-ins and share data with Google only when you turn them on.</li>
+        <li>Live step progress and cancellation are not available. A request stays in flight until the server responds.</li>
+        <li>The API has no login. Keep it on this machine.</li>
+      </ul>
     </section>
-    <section class="workspace" aria-label="Website test workspace">
-      <div class="section-head"><div><span class="overline">01 / WORKSPACE</span><h2>Start an accessibility scan</h2></div><span class="quiet-label">Chromium · Playwright</span></div>
+
+    <section id="view-scan" data-view-panel="scan" hidden aria-labelledby="scan-heading">
+      <div class="section-head">
+        <h2 id="scan-heading" tabindex="-1">Scan website</h2>
+        <p class="quiet-label">Generic scanner · not a persona task</p>
+      </div>
+      <p class="section-note">Only scan a site you own or are allowed to test. The optional target label checks whether keyboard navigation reaches a named control. It is not full task success. Personas chosen for a scan are stored as metadata and do not change the scan engine.</p>
       <form id="scan-form" class="scan-card">
+        <div class="action-row">
+          <button type="button" class="secondary-button" id="use-inaccessible">Use offline inaccessible example</button>
+          <button type="button" class="secondary-button" id="use-accessible">Use offline accessible example</button>
+        </div>
         <div class="form-grid">
-          <label>Website URL <span class="helper">(public sites only)</span>
-            <input id="site-url" type="text" required spellcheck="false" placeholder="https://example.com" value="demo://inaccessible" aria-describedby="url-help">
+          <label for="site-url">Website URL
+            <input id="site-url" name="url" type="text" required spellcheck="false" autocomplete="off" value="demo://inaccessible" aria-describedby="url-help">
           </label>
-          <label>Target label <span class="helper">(optional)</span>
-            <input id="task-target" type="text" placeholder="e.g., Contact us" value="Contact us" aria-describedby="task-help">
+          <label for="task-target">Target label <span class="helper">(optional)</span>
+            <input id="task-target" name="task_target" type="text" maxlength="100" autocomplete="off" value="Contact us" aria-describedby="task-help">
           </label>
         </div>
-        <div class="input-notes"><span id="url-help">Offline fixtures: <code>demo://inaccessible</code> or <code>demo://accessible</code>. Public http(s) only otherwise.</span><span id="task-help">Checks whether a named control is reached by Tab navigation (not full task success).</span></div>
-        <div class="form-footer"><label class="toggle"><input id="use-ai" type="checkbox"> Add an AI-written summary <span>(optional Gemini API key; sends finding categories to Google)</span></label>
-          <button class="primary-button" id="submit-btn" type="submit"><span>Run accessibility scan</span><span class="button-arrow" aria-hidden="true">↗</span></button>
+        <div class="input-notes">
+          <p id="url-help">Offline fixtures: <code>demo://inaccessible</code> or <code>demo://accessible</code>. Other targets must be public http(s) URLs.</p>
+          <p id="task-help">Checks whether a named control is reached by Tab. Leave blank to skip that probe label.</p>
+        </div>
+        <p id="scan-persona-summary" class="section-note">Scan persona metadata: none selected. Choose profiles under Personas. That selection does not enforce a persona on this scan.</p>
+        <div class="form-footer">
+          <label class="toggle" for="use-ai">
+            <input id="use-ai" type="checkbox">
+            <span>Add an AI-written summary. This sends finding categories, not screenshots or page HTML, to Google Gemini. Leave this off to stay local. There is no field for an API key.</span>
+          </label>
+          <button class="primary-button" id="submit-btn" type="submit"><span data-button-label>Run accessibility scan</span></button>
         </div>
       </form>
-      <div id="status" class="status" role="status" aria-live="polite"></div>
+      <p id="scan-status" class="status">Idle. No scan is running in this page.</p>
+      <p id="scan-elapsed" class="elapsed">Elapsed in this browser: not started.</p>
+      <p class="section-note">Progress states are idle, validating, submitted, running, completed, and error. Percentage, the current browser step, and cancellation are unavailable. Closing this page does not prove the server stopped.</p>
     </section>
-    <section class="personas-section" aria-label="Persona library">
-      <div class="section-head"><div><span class="overline">02 / PERSONA LIBRARY</span><h2>Select testing profiles</h2></div><span class="quiet-label">Policy-validated</span></div>
-      <p class="section-note">Selection on a generic scan is configuration metadata only; generic scans run the same engine. Persona policy is enforced on every action in the task runs below. Built-ins are immutable.</p>
-      <div id="persona-library" class="persona-library" role="group" aria-label="Available personas"></div>
+
+    <section id="view-personas" data-view-panel="personas" hidden aria-labelledby="personas-heading">
+      <div class="section-head">
+        <h2 id="personas-heading" tabindex="-1">Personas</h2>
+        <p class="quiet-label">Narrow only · built-ins stay immutable</p>
+      </div>
+      <p class="section-note">Active profiles can be selected for scan metadata or for a task run. Drafts must be reviewed before they can be used. Discarded profiles and built-ins cannot be edited. Custom profiles can only remove permissions that the chosen base already has.</p>
+      <div id="persona-library" class="persona-library" role="group" aria-label="Persona library">
+        <p class="empty-copy">Loading personas…</p>
+      </div>
+      <div id="persona-detail" class="stack" aria-live="polite"></div>
       <div class="persona-tools">
-        <details class="persona-config">
-          <summary>Configure a custom profile (narrow a base)</summary>
+        <details id="custom-persona-details">
+          <summary>Create a custom profile</summary>
           <form id="custom-persona-form" class="persona-form">
-            <label>Base profile
+            <label for="custom-base">Base profile
               <select id="custom-base" required>
                 <option value="keyboard">Keyboard-only</option>
                 <option value="screen_reader">Screen-reader oriented</option>
                 <option value="low_vision">Low vision / reflow</option>
               </select>
             </label>
-            <label>Display name
-              <input id="custom-name" type="text" required maxlength="120" placeholder="e.g., Keyboard — no text entry">
+            <label for="custom-name">Display name
+              <input id="custom-name" type="text" required maxlength="120" autocomplete="off">
             </label>
-            <label class="toggle"><input id="custom-disable-pointer" type="checkbox"> Disable pointer (if base allows it)</label>
-            <label class="toggle"><input id="custom-disable-visual" type="checkbox"> Disable visual-only observation</label>
+            <label for="custom-needs">Needs <span class="helper">(optional)</span>
+              <textarea id="custom-needs" maxlength="500" rows="2"></textarea>
+            </label>
+            <label for="custom-method">Method <span class="helper">(optional)</span>
+              <textarea id="custom-method" maxlength="800" rows="2"></textarea>
+            </label>
+            <label for="custom-limitations">Limitations <span class="helper">(optional)</span>
+              <textarea id="custom-limitations" maxlength="800" rows="2"></textarea>
+            </label>
+            <div id="custom-narrowing">
+              <p class="empty-copy">Loading what this base already allows…</p>
+            </div>
             <button class="secondary-button" type="submit">Save custom profile</button>
           </form>
+          <p id="custom-persona-status" class="status"></p>
         </details>
-        <details class="persona-config">
-          <summary>Optional AI draft (requires review before use)</summary>
+        <details id="generate-persona-details">
+          <summary>Generate an AI draft</summary>
           <form id="generate-persona-form" class="persona-form">
-            <label>Base profile
+            <p class="section-note">This asks the server to draft a narrower profile. The draft is not active until you review and accept it. No API key is entered here. If Gemini is not configured, the server refuses and nothing is saved as active.</p>
+            <label for="gen-base">Base profile
               <select id="gen-base" required>
                 <option value="keyboard">Keyboard-only</option>
                 <option value="screen_reader">Screen-reader oriented</option>
                 <option value="low_vision">Low vision / reflow</option>
               </select>
             </label>
-            <label>Requirements <span class="helper">(bounded; no personal disability data)</span>
-              <input id="gen-requirements" type="text" required maxlength="400" placeholder="e.g., Prefer Tab/Enter only; no pointer">
+            <label for="gen-name">Display name hint <span class="helper">(optional)</span>
+              <input id="gen-name" type="text" maxlength="120" autocomplete="off">
             </label>
-            <button class="secondary-button" type="submit">Generate draft</button>
+            <label for="gen-requirements">Requirements
+              <textarea id="gen-requirements" required maxlength="400" rows="3" aria-describedby="gen-help"></textarea>
+            </label>
+            <p id="gen-help" class="section-note">Describe interaction limits only. Do not include a real person’s diagnosis or private information. Readiness is known after you submit: “configured” elsewhere is not a promise that generation will succeed.</p>
+            <button class="secondary-button" id="generate-draft-btn" type="submit"><span data-button-label>Generate draft</span></button>
           </form>
-          <div id="persona-gen-status" class="status" role="status" aria-live="polite"></div>
+          <p id="persona-gen-status" class="status"></p>
         </details>
       </div>
-      <div id="persona-detail" class="persona-detail" aria-live="polite"></div>
+      <div id="persona-draft-review" class="stack"></div>
     </section>
-    <section class="tasks-section" aria-labelledby="tasks-title">
-      <div class="section-head"><div><span class="overline">03 / TASK RUNS</span><h2 id="tasks-title">Persona task runs</h2></div><span class="quiet-label">Offline fixtures only · no external sites</span></div>
-      <p class="section-note">A task run executes keyboard actions on a reviewed, built-in practice page. The actions come from a scripted planner by default, or from an AI planner if you opt in. Either way, every action is checked against the active persona <em>and</em> the approved scope before it runs, and the result is verified independently of the planner. This is separate from generic scans above: it is an accessibility-testing approximation, not disability simulation, a real screen reader, or WCAG certification.</p>
+
+    <section id="view-tasks" data-view-panel="tasks" hidden aria-labelledby="tasks-heading">
+      <div class="section-head">
+        <h2 id="tasks-heading" tabindex="-1">Task runs</h2>
+        <p class="quiet-label">Offline catalog · one run at a time</p>
+      </div>
+      <p class="section-note">A task run is separate from a generic scan. The server decides scope and persona permissions. This form cannot add a URL, a custom action, or a wider permission. Deterministic planning is the default and sends nothing to a model provider.</p>
       <form id="task-run-form" class="scan-card">
         <div class="form-grid">
           <label for="task-persona">Active persona
-            <select id="task-persona" required aria-describedby="task-persona-help"></select>
+            <select id="task-persona" required aria-describedby="task-persona-help">
+              <option value="">Choose an active persona</option>
+            </select>
           </label>
           <label for="task-select">Catalog task
-            <select id="task-select" required aria-describedby="task-scope"></select>
+            <select id="task-select" required aria-describedby="task-scope">
+              <option value="">Loading catalog…</option>
+            </select>
           </label>
         </div>
-        <div class="input-notes"><span id="task-persona-help">Only reviewed, active personas can run tasks. Drafts and discarded profiles are refused.</span><span>The browser can only reach the built-in fixture page; any other address is refused.</span></div>
+        <p id="task-persona-help" class="section-note">Drafts, discarded profiles, and unknown ids are refused. If a saved choice is no longer active, it is cleared and nothing is substituted.</p>
         <fieldset class="planner-choice">
           <legend>Planner</legend>
-          <label class="toggle"><input type="radio" name="planner-mode" value="deterministic" checked> Deterministic (scripted, default)</label>
-          <label class="toggle"><input type="radio" name="planner-mode" value="ai" aria-describedby="planner-status ai-data-notice"> AI planner (opt-in, configured Gemini model)</label>
-          <p id="planner-status" class="planner-status" aria-live="polite">Checking AI planner configuration…</p>
-          <p id="ai-data-notice" class="ai-notice">AI mode sends the task goal, the persona's permitted actions and permitted synthetic observations from the offline practice page (accessibility-tree text and focus readings) to the configured Gemini model. No screenshots, real websites, credentials or personal data are sent. The model cannot declare success: results are verified independently. Deterministic mode sends nothing to any provider.</p>
+          <label class="toggle" for="planner-deterministic"><input id="planner-deterministic" type="radio" name="planner-mode" value="deterministic" checked> Deterministic (scripted, default)</label>
+          <label class="toggle" for="planner-ai"><input id="planner-ai" type="radio" name="planner-mode" value="ai" aria-describedby="planner-status ai-data-notice"> AI planner (opt-in)</label>
+          <p id="planner-status" class="planner-status">Checking AI planner configuration…</p>
+          <p id="ai-data-notice" class="ai-notice">AI mode sends the task goal, the persona’s permitted actions, and permitted synthetic observations from the offline practice page to the configured Gemini model. Screenshots stay on this machine; the model receives metadata, not image content. The model cannot declare success. A ready configuration is not proof that a live call will succeed. Deterministic mode sends nothing to a provider.</p>
         </fieldset>
-        <div id="task-scope" class="task-scope" aria-live="polite"></div>
-        <div class="form-footer"><span class="helper">One run at a time. Results are stored locally.</span>
-          <button class="primary-button" id="task-run-btn" type="submit"><span>Run task</span><span class="button-arrow" aria-hidden="true">↗</span></button>
+        <div id="task-scope" class="task-scope">
+          <p class="empty-copy">Task details appear after the catalog loads.</p>
+        </div>
+        <div class="form-footer">
+          <p class="helper">One task run at a time. Results stay in the local database.</p>
+          <button class="primary-button" id="task-run-btn" type="submit"><span data-button-label>Run task</span></button>
         </div>
       </form>
-      <div id="task-status" class="status" role="status" aria-live="polite"></div>
-      <div id="task-result" class="task-result" tabindex="-1" aria-label="Task run result"></div>
-      <div class="section-head task-history-head"><div><h3>Recent task runs</h3></div><button id="task-refresh-btn" class="text-button" type="button">Refresh task runs ↻</button></div>
-      <div id="task-history" class="history-list"><p class="empty-copy">No task runs yet.</p></div>
+      <p id="task-status" class="status">Idle. No task run is in flight in this page.</p>
+      <p id="task-elapsed" class="elapsed">Elapsed in this browser: not started.</p>
+      <p class="section-note">The same progress limits as scans apply. This page cannot cancel a run or show the current browser step. If the network fails, refresh task history before trying again so you do not start a second run.</p>
     </section>
-    <section id="results" class="results hidden" aria-labelledby="results-title">
-      <div class="section-head"><div><span class="overline">04 / SCAN REPORT</span><h2 id="results-title">Accessibility findings</h2></div><button id="download-btn" class="secondary-button" type="button">Download JSON report ↓</button></div>
-      <div id="report-meta" class="report-meta"></div>
-      <div id="metrics" class="metrics"></div>
-      <div class="reports-grid">
-        <div class="report-panel"><div class="panel-heading"><h3>Detected issues <span class="tiny-muted">(combined engine rows)</span></h3><label class="filter-label">Filter <select id="issue-filter"><option value="all">All rows</option><option value="serious">Serious</option><option value="moderate">Moderate</option><option value="minor">Minor</option></select></label></div><div id="issue-list" class="issue-list"></div></div>
-        <div class="right-panels"><div class="report-panel"><h3>Keyboard task probe</h3><div id="keyboard-details"></div></div><div class="report-panel"><h3>Reflow &amp; engines</h3><div id="engine-details"></div></div><div class="report-panel"><h3>Evidence</h3><div id="evidence-details"></div></div><div class="report-panel"><h3>AI summary <span class="tiny-muted">opt-in</span></h3><div id="ai-details" class="panel-text"></div></div><div class="report-panel disclaimer"><h3>Important limitation</h3><p>These are limited automated heuristics plus axe-core. They are <strong>not</strong> certification of WCAG compliance and do not replace human testing with assistive technologies. Incomplete checks are not passes.</p></div></div>
+
+    <section id="view-results" data-view-panel="results" hidden aria-labelledby="results-heading">
+      <div class="section-head">
+        <h2 id="results-heading" tabindex="-1">Results and comparisons</h2>
+      </div>
+      <div class="action-row" role="group" aria-label="Result panels">
+        <button type="button" class="secondary-button" id="show-scan-result" aria-pressed="true">Scan findings</button>
+        <button type="button" class="secondary-button" id="show-task-result" aria-pressed="false">Task outcome</button>
+        <button type="button" class="secondary-button" id="show-comparison" aria-pressed="false">Comparison</button>
+      </div>
+
+      <div id="scan-result-panel">
+        <h3 id="scan-findings-heading" tabindex="-1">Scan findings</h3>
+        <p id="scan-result-empty" class="empty-copy">No scan is open. Run a scan or open one from history.</p>
+        <div id="scan-result" class="stack"></div>
+      </div>
+      <div id="task-result-panel" hidden>
+        <h3 id="task-outcome-heading" tabindex="-1">Task outcome</h3>
+        <p id="task-result-empty" class="empty-copy">No task result is open. Run a task or open one from history.</p>
+        <div id="task-result" class="stack" tabindex="-1"></div>
+      </div>
+      <div id="comparison-panel" hidden>
+        <h3 id="comparison-heading" tabindex="-1">Comparative report</h3>
+        <p class="section-note">Generate a report from explicit stored ids, or open a saved snapshot from history. The browser does not recompute priorities or metrics. Exports use the saved snapshot on screen, not a changed checkbox selection.</p>
+        <div class="form-grid">
+          <fieldset class="report-fieldset">
+            <legend id="report-scan-legend">Stored scans</legend>
+            <div id="report-scan-options" class="report-options scroll-region" tabindex="0" role="group" aria-labelledby="report-scan-legend">
+              <p class="empty-copy">No scans loaded yet.</p>
+            </div>
+          </fieldset>
+          <fieldset class="report-fieldset">
+            <legend id="report-run-legend">Stored task runs</legend>
+            <div id="report-run-options" class="report-options scroll-region" tabindex="0" role="group" aria-labelledby="report-run-legend">
+              <p class="empty-copy">No task runs loaded yet.</p>
+            </div>
+          </fieldset>
+        </div>
+        <div class="action-row">
+          <button type="button" class="secondary-button" id="report-refresh-sources">Refresh sources</button>
+          <button type="button" class="primary-button" id="report-generate-btn"><span data-button-label>Generate and save report</span></button>
+          <button type="button" class="secondary-button" id="report-export-json" disabled>Export JSON</button>
+          <button type="button" class="secondary-button" id="report-export-html" disabled>Export HTML</button>
+          <button type="button" class="secondary-button" id="report-export-csv" disabled>Export CSV</button>
+        </div>
+        <p id="export-state-note" class="section-note">Generate and save a report to export that snapshot.</p>
+        <p id="report-status" class="status">Idle. No report is being generated.</p>
+        <p id="report-elapsed" class="elapsed">Elapsed in this browser: not started.</p>
+        <div id="report-view" class="stack" tabindex="-1"></div>
       </div>
     </section>
-    <section class="history-section"><div class="section-head"><div><span class="overline">05 / ARCHIVE</span><h2>Recent scans</h2></div><button id="refresh-btn" class="text-button" type="button">Refresh history ↻</button></div><div id="history" class="history-list"><p class="empty-copy">No scans yet. Run the built-in demo to create your first report.</p></div></section>
-    <section class="reports-section" aria-labelledby="cmp-reports-title">
-      <div class="section-head"><div><span class="overline">06 / RESULTS REPORTS</span><h2 id="cmp-reports-title">Comparative results</h2></div><span class="quiet-label">Read-only · stored runs only</span></div>
-      <p class="section-note">Select stored scans and task runs to build an evidence-grounded report: deduplicated findings, priorities, completion metrics and matched persona/planner comparisons. This does not start new scans, task runs or model calls. Findings import is deferred.</p>
-      <div class="form-grid report-pickers">
-        <fieldset class="report-fieldset">
-          <legend id="report-scan-legend">Stored scans</legend>
-          <div id="report-scan-options" class="report-options" role="group" aria-labelledby="report-scan-legend"><p class="empty-copy">No scans available.</p></div>
-        </fieldset>
-        <fieldset class="report-fieldset">
-          <legend id="report-run-legend">Stored task runs</legend>
-          <div id="report-run-options" class="report-options" role="group" aria-labelledby="report-run-legend"><p class="empty-copy">No task runs available.</p></div>
-        </fieldset>
+
+    <section id="view-history" data-view-panel="history" hidden aria-labelledby="history-heading">
+      <div class="section-head">
+        <h2 id="history-heading" tabindex="-1">History and exports</h2>
+        <p class="quiet-label">Recent stored records</p>
       </div>
-      <div class="form-footer report-actions">
-        <button class="secondary-button" id="report-refresh-sources" type="button">Refresh sources</button>
-        <button class="primary-button" id="report-generate-btn" type="button"><span>Generate report</span><span class="button-arrow" aria-hidden="true">↗</span></button>
-        <button class="secondary-button" id="report-export-json" type="button" disabled>Export JSON</button>
-        <button class="secondary-button" id="report-export-html" type="button" disabled>Export HTML</button>
-        <button class="secondary-button" id="report-export-csv" type="button" disabled>Export CSV</button>
+      <p class="section-note">Scans show up to 50 when you refresh, task runs up to 50, and saved reports up to 30. Older rows stay in the database. Nothing here is deleted. Opening a record does not create a new report.</p>
+      <label for="history-filter">Filter the records loaded in this page
+        <input id="history-filter" type="search" autocomplete="off">
+      </label>
+      <div class="section-head">
+        <h3>Recent scans</h3>
+        <button type="button" class="text-button" id="refresh-btn">Refresh scans</button>
       </div>
-      <div id="report-status" class="status" role="status" aria-live="polite"></div>
-      <div id="report-view" class="report-view" tabindex="-1" aria-label="Generated results report"></div>
+      <div id="history" class="history-list"><p class="empty-copy">No scans loaded yet.</p></div>
+      <div class="section-head">
+        <h3>Recent task runs</h3>
+        <button type="button" class="text-button" id="task-refresh-btn">Refresh task runs</button>
+      </div>
+      <div id="task-history" class="history-list"><p class="empty-copy">No task runs loaded yet.</p></div>
+      <div class="section-head">
+        <h3>Saved comparative reports</h3>
+        <button type="button" class="text-button" id="report-refresh-history">Refresh saved reports</button>
+      </div>
+      <div id="report-history" class="history-list"><p class="empty-copy">No saved reports loaded yet.</p></div>
+      <p id="history-status" class="status"></p>
     </section>
   </main>
-  <footer><div class="container footer-inner"><span>© 2026 Synth A11y · Senior Design MVP</span><span>AI-Driven Synthetic User Testing Platform</span></div></footer>
+  <footer>
+    <div class="container footer-inner">
+      <p>© 2026 Synth A11y · Tejas Ghodke and Sarvesh Pol · v0.7.0</p>
+      <p>Local senior-design prototype. Not WCAG certification.</p>
+    </div>
+  </footer>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

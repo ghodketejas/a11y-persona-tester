@@ -46,7 +46,12 @@ from .reporting.contracts import (
 )
 from .reporting.exports import EXPORT_FILENAMES, EXPORT_MEDIA_TYPES, export_csv_findings, export_html, export_json
 from .reporting.service import build_results_report
-from .reporting.storage import ReportStorageError, load_results_report, save_results_report
+from .reporting.storage import (
+    ReportStorageError,
+    list_results_report_summaries,
+    load_results_report,
+    save_results_report,
+)
 from .tasks.models import TASK_RUN_SCHEMA_VERSION, TaskRunRequest
 from .tasks.runner import TaskRunRefused, run_task
 
@@ -82,7 +87,18 @@ class ScanRequest(BaseModel):
 
 @app.get("/")
 def index():
-    return FileResponse(ROOT / "static" / "index.html")
+    return FileResponse(
+        ROOT / "static" / "index.html",
+        headers={
+            "Content-Security-Policy": (
+                "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; "
+                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+            ),
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @app.get("/api/health")
@@ -189,8 +205,9 @@ def policy_evaluate(req: PolicyEvaluateRequest):
 
 
 @app.get("/api/scans")
-def scans():
-    return list_scans()
+def scans(limit: int = Query(default=30, ge=1, le=50)):
+    """Recent scans only. Older rows remain stored and are not deleted here."""
+    return list_scans(limit)
 
 
 @app.get("/api/scans/{scan_id}")
@@ -385,6 +402,12 @@ async def reports_create(request: Request):
     """Generate a report; set persist=true to store an immutable membership snapshot."""
     req = await _read_bounded_json(request, ReportRequest)
     return _generate_report_or_422(req)
+
+
+@app.get("/api/reports")
+def reports_list(limit: int = Query(default=20, ge=1, le=30)):
+    """Recent saved reports as validated metadata. Does not rebuild a report."""
+    return {"reports": list_results_report_summaries(limit), "limit": limit}
 
 
 @app.get("/api/reports/{report_id}")

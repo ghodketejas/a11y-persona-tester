@@ -77,6 +77,23 @@ def get_results_report_document(report_id: str) -> str | None:
     return row["document"] if row else None
 
 
+def list_results_report_documents(limit: int) -> list[dict[str, str]]:
+    """Newest saved reports, bounded by the caller. Rows stay in the database."""
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT id, created_at, document FROM results_reports "
+            "ORDER BY created_at DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+    finally:
+        conn.close()
+    return [
+        {"id": row["id"], "created_at": row["created_at"], "document": row["document"]}
+        for row in rows
+    ]
+
+
 def save_task_run_document(
     run_id: str, created_at: str, task_id: str, persona_id: str, status: str, document: str
 ) -> None:
