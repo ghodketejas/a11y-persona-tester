@@ -233,5 +233,13 @@ def test_model_override_precedence_and_default():
     assert provider.model_id == "gemini-y" and provider.uses_default_transport
 
 
-def test_test_suite_runs_without_a_configured_key():
+def test_test_suite_runs_without_a_configured_key(monkeypatch):
+    """Suite readiness must not depend on shell AGENT_AI_DISABLED / model vars."""
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("AGENT_AI_DISABLED", "")
+    monkeypatch.setenv("GEMINI_MODEL", "")
+    monkeypatch.setenv("AGENT_GEMINI_MODEL", "")
     assert config.load_agent_settings().status == "not_configured"
+    monkeypatch.setenv("AGENT_AI_DISABLED", "1")
+    assert config.load_agent_settings({"GEMINI_API_KEY": ""}).status == "not_configured"
+    assert config.load_agent_settings().status == "disabled"

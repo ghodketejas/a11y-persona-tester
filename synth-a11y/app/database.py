@@ -44,7 +44,37 @@ def _connect():
       status TEXT NOT NULL,
       document TEXT NOT NULL
     )""")
+    # Additive Checkpoint 7 table — immutable results-report snapshots.
+    conn.execute("""CREATE TABLE IF NOT EXISTS results_reports (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      document TEXT NOT NULL
+    )""")
     return conn
+
+
+def save_results_report_document(report_id: str, created_at: str, document: str) -> None:
+    """Insert a frozen results report. Existing reports are never overwritten."""
+    conn = _connect()
+    try:
+        conn.execute(
+            "INSERT INTO results_reports(id, created_at, document) VALUES(?,?,?)",
+            (report_id, created_at, document),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_results_report_document(report_id: str) -> str | None:
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT document FROM results_reports WHERE id=?", (report_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+    return row["document"] if row else None
 
 
 def save_task_run_document(

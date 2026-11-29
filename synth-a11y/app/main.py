@@ -4,7 +4,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
@@ -38,6 +38,15 @@ from .tasks.api_views import (
     task_catalog_payload,
     task_run_detail_payload,
 )
+from .reporting.contracts import (
+    MAX_REQUEST_BODY_BYTES,
+    REPORT_SCHEMA_VERSION,
+    ExportRequest,
+    ReportRequest,
+)
+from .reporting.exports import EXPORT_FILENAMES, EXPORT_MEDIA_TYPES, export_csv_findings, export_html, export_json
+from .reporting.service import build_results_report
+from .reporting.storage import ReportStorageError, load_results_report, save_results_report
 from .tasks.models import TASK_RUN_SCHEMA_VERSION, TaskRunRequest
 from .tasks.runner import TaskRunRefused, run_task
 
@@ -97,6 +106,11 @@ def health():
             "external_runs": "refused",
             "schema_version": TASK_RUN_SCHEMA_VERSION,
             "planner_modes": planner_modes_payload(),
+        },
+        "reporting": {
+            "schema_version": REPORT_SCHEMA_VERSION,
+            "read_only": True,
+            "import": "deferred",
         },
     }
 
@@ -323,4 +337,127 @@ def task_run_evidence(run_id: str, evidence_id: str):
         filename=f"{evidence_id}.png",
         content_disposition_type="inline",
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+# --- Checkpoint 7: results reporting (read-only aggregation) ----------------------
+
+
+async def _read_bounded_json(request: Request, model_type):
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_REQUEST_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Request body too large")
+    raw = await request.body()
+    if len(raw) > MAX_REQUEST_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Request body too large")
+    try:
+        return model_type.model_validate_json(raw)
+    except ValidationError as exc:
+        problems = [
+            {"field": ".".join(str(p) for p in err["loc"]), "message": err["msg"]}
+            for err in exc.errors(include_url=False, include_input=False, include_context=False)
+        ]
+        raise HTTPException(status_code=422, detail=problems) from exc
+
+
+def _generate_report_or_422(req: ReportRequest) -> dict:
+    try:
+        report = build_results_report(req)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if req.persist:
+        try:
+            save_results_report(report)
+        except ReportStorageError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return report
+
+
+@app.post("/api/reports/generate")
+async def reports_generate(request: Request):
+    """Build a results report from explicit stored scan and task-run ids (read-only)."""
+    req = await _read_bounded_json(request, ReportRequest)
+    return _generate_report_or_422(req)
+
+
+@app.post("/api/reports")
+async def reports_create(request: Request):
+    """Generate a report; set persist=true to store an immutable membership snapshot."""
+    req = await _read_bounded_json(request, ReportRequest)
+    return _generate_report_or_422(req)
+
+
+@app.get("/api/reports/{report_id}")
+def reports_detail(report_id: str):
+    if not is_safe_id(report_id):
+        raise HTTPException(status_code=400, detail="Invalid report id")
+    try:
+        report = load_results_report(report_id, verify_membership=True)
+    except ReportStorageError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return report
+
+
+@app.post("/api/reports/export")
+async def reports_export(request: Request):
+    """Export a freshly generated report as JSON, HTML or CSV (safe filenames only)."""
+    req = await _read_bounded_json(request, ExportRequest)
+    report = _generate_report_or_422(
+        ReportRequest(
+            scan_ids=req.scan_ids,
+            task_run_ids=req.task_run_ids,
+            persist=False,
+        )
+    )
+    try:
+        if req.format == "json":
+            body = export_json(report)
+        elif req.format == "html":
+            body = export_html(report).encode("utf-8")
+        else:
+            body = export_csv_findings(report).encode("utf-8")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return Response(
+        content=body,
+        media_type=EXPORT_MEDIA_TYPES[req.format],
+        headers={
+            "Content-Disposition": f'attachment; filename="{EXPORT_FILENAMES[req.format]}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.get("/api/reports/{report_id}/export")
+def reports_export_saved(report_id: str, format: str = Query(default="json")):
+    if not is_safe_id(report_id):
+        raise HTTPException(status_code=400, detail="Invalid report id")
+    if format not in EXPORT_MEDIA_TYPES:
+        raise HTTPException(status_code=422, detail="format must be json, html or csv")
+    try:
+        report = load_results_report(report_id, verify_membership=True)
+    except ReportStorageError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found")
+    try:
+        if format == "json":
+            body = export_json(report)
+        elif format == "html":
+            body = export_html(report).encode("utf-8")
+        else:
+            body = export_csv_findings(report).encode("utf-8")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return Response(
+        content=body,
+        media_type=EXPORT_MEDIA_TYPES[format],
+        headers={
+            "Content-Disposition": f'attachment; filename="{EXPORT_FILENAMES[format]}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
     )
