@@ -17,6 +17,7 @@
 
 * { box-sizing: border-box; }
 
+html { overflow-x: clip; }
 body {
   margin: 0;
   background: var(--bg);
@@ -27,10 +28,11 @@ a { color: var(--green); text-underline-offset: 2px; }
 a:hover { text-decoration-thickness: 2px; }
 
 .container {
-  width: min(1120px, calc(100% - 24px));
+  width: min(1120px, 100%);
   max-width: 100%;
   min-width: 0;
   margin-inline: auto;
+  padding-inline: 12px;
 }
 
 .visually-hidden {
@@ -40,6 +42,7 @@ a:hover { text-decoration-thickness: 2px; }
   padding: 0;
   margin: -1px;
   overflow: hidden;
+  clip: rect(0, 0, 0, 0);
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
@@ -67,15 +70,18 @@ a:hover { text-decoration-thickness: 2px; }
 .topbar {
   background: var(--panel);
   border-bottom: 1px solid var(--line);
+  max-width: 100%;
+  min-width: 0;
 }
-
 .topinner {
   min-height: 64px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
 }
+.topinner > * { min-width: 0; }
 
 .logo {
   margin: 0;
@@ -106,6 +112,7 @@ a:hover { text-decoration-thickness: 2px; }
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
 }
 
 .version {
