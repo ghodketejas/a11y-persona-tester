@@ -577,7 +577,12 @@ class RestrictionSummary(BaseModel):
 
 
 class ObservedResult(BaseModel):
-    """Sanitized state read by trusted verification (synthetic data only)."""
+    """Sanitized state read by trusted verification (synthetic data only).
+
+    ``observed_fact`` is what a permitted observation showed for the requested
+    label, read by the verifier. ``claimed_value`` is the planner's answer: an
+    untrusted claim kept for transparency, never evidence on its own.
+    """
 
     model_config = STRICT_FROZEN
 
@@ -592,6 +597,7 @@ class ObservedResult(BaseModel):
         "synthetic sample values, not real data"
     )
     observed_fact: Annotated[StrictStr, Field(max_length=120)] | None = None
+    claimed_value: Annotated[StrictStr, Field(max_length=120)] | None = None
     focus_stops_observed: Annotated[StrictInt, Field(ge=0, le=200)] = 0
 
 

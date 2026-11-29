@@ -242,6 +242,45 @@ async def test_cancellation_during_a_provider_call_propagates_without_retry():
     assert planning.stats.interrupted_calls == 1 and consistent(planning.stats)
 
 
+@pytest.mark.parametrize("code", ["rate-limited (retry later)", "lowercase_code", "X" * 65, "", None, 42])
+async def test_unstable_provider_error_codes_are_replaced_by_a_stable_code(code):
+    planning = session(ScriptedProvider([p.ProviderError(code, p.FailureKind.FATAL)]))
+    with pytest.raises(PlannerFailure) as info:
+        await planning.next_decision(planner_input())
+    assert info.value.reason_code == PROVIDER_UNEXPECTED_ERROR
+
+
+async def test_repair_note_never_echoes_an_unstable_provider_code():
+    provider = ScriptedProvider([p.ProviderError("see https://evil.invalid/x", p.FailureKind.INVALID_OUTPUT),
+                                 stop("task_completed")])
+    await session(provider).next_decision(planner_input())
+    assert provider.payloads[1]["planner_notes"] == [protocol.repair_note(PROVIDER_UNEXPECTED_ERROR)]
+
+
+@pytest.mark.parametrize("usage", [
+    p.ProviderUsage(input_tokens=-5),
+    p.ProviderUsage(output_tokens=True),
+    p.ProviderUsage(total_tokens=10 ** 30),
+    p.ProviderUsage(input_tokens=1.5),
+    p.ProviderUsage(input_tokens="812"),
+])
+async def test_implausible_usage_is_treated_as_not_reported(usage):
+    planning = session(ScriptedProvider([stop("task_completed")], usage=usage))
+    await planning.next_decision(planner_input())
+    stats = planning.stats
+    assert (stats.input_tokens, stats.output_tokens, stats.total_tokens, stats.usage_reported_calls) == (
+        None, None, None, 0)
+
+
+async def test_reply_with_malformed_unicode_is_rejected_then_repaired_once():
+    bad = '{"kind": "stop", "stop_reason": "answer_found", "answer": "Sat \ud800"}'
+    planning = session(ScriptedProvider([bad, bad]))
+    with pytest.raises(PlannerFailure) as info:
+        await planning.next_decision(planner_input())
+    assert info.value.reason_code == PLANNER_INVALID_OUTPUT
+    assert planning.stats.rejection_codes == ["REPLY_INVALID_UNICODE", "REPLY_INVALID_UNICODE"]
+
+
 async def test_stats_are_a_copy():
     planning = session(ScriptedProvider(["bad", stop("task_completed")]))
     await planning.next_decision(planner_input())

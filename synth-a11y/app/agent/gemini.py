@@ -36,12 +36,12 @@ from .provider import (
     ProviderReply,
     ProviderRequest,
     ProviderUsage,
+    bounded_token_count,
 )
 
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 MODEL_ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9.\-]{0,63}")
 MAX_ENVELOPE_BYTES = 65_536
-MAX_REPORTED_TOKENS = 10_000_000
 _BLOCKED_FINISH_REASONS = frozenset(
     {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "LANGUAGE"}
 )
@@ -219,13 +219,7 @@ def parse_usage(metadata: object) -> ProviderUsage:
     if not isinstance(metadata, dict):
         return ProviderUsage()
     return ProviderUsage(
-        input_tokens=_token_count(metadata.get("promptTokenCount")),
-        output_tokens=_token_count(metadata.get("candidatesTokenCount")),
-        total_tokens=_token_count(metadata.get("totalTokenCount")),
+        input_tokens=bounded_token_count(metadata.get("promptTokenCount")),
+        output_tokens=bounded_token_count(metadata.get("candidatesTokenCount")),
+        total_tokens=bounded_token_count(metadata.get("totalTokenCount")),
     )
-
-
-def _token_count(value: object) -> int | None:
-    if type(value) is int and 0 <= value <= MAX_REPORTED_TOKENS:
-        return value
-    return None

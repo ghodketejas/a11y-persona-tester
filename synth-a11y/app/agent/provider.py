@@ -31,6 +31,7 @@ PROVIDER_BLOCKED_PROMPT = "PROVIDER_BLOCKED_PROMPT"
 PROVIDER_BLOCKED_OUTPUT = "PROVIDER_BLOCKED_OUTPUT"
 PROVIDER_OUTPUT_TRUNCATED = "PROVIDER_OUTPUT_TRUNCATED"
 PROVIDER_TOOL_CALL_REJECTED = "PROVIDER_TOOL_CALL_REJECTED"
+MAX_REPORTED_TOKENS = 10_000_000
 
 
 class FailureKind(str, Enum):
@@ -66,6 +67,20 @@ class ProviderUsage:
     @property
     def reported(self) -> bool:
         return any(value is not None for value in (self.input_tokens, self.output_tokens, self.total_tokens))
+
+    def bounded(self) -> ProviderUsage:
+        """The same counts with any implausible value (negative, bool, huge, non-int) treated as not reported."""
+        return ProviderUsage(
+            input_tokens=bounded_token_count(self.input_tokens),
+            output_tokens=bounded_token_count(self.output_tokens),
+            total_tokens=bounded_token_count(self.total_tokens),
+        )
+
+
+def bounded_token_count(value: object) -> int | None:
+    if type(value) is int and 0 <= value <= MAX_REPORTED_TOKENS:
+        return value
+    return None
 
 
 @dataclass(frozen=True)

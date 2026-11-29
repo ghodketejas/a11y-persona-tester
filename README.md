@@ -71,7 +71,7 @@ cd synth-a11y
 
 Tests stay offline: empty Gemini key, temp SQLite DB, temp evidence dir, controlled HTML fixtures only. No live Gemini or external-site calls: AI-planner tests use in-process test doubles and a mocked HTTP transport. URL/DNS safety tests use mocked resolvers (no live DNS).
 
-Reference result (Windows 10.0.26300, Python 3.13): **745 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant). One third-party deprecation warning from Starlette's `TestClient` is expected.
+Reference result (Windows 10.0.26300, Python 3.13): **764 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant). One third-party deprecation warning from Starlette's `TestClient` is expected.
 
 ### Optional Gemini (summary, persona drafts, AI task planner)
 
@@ -176,7 +176,7 @@ Form values are synthetic sample text only. Never enter real personal data; the 
 
 A persona that merely lacks a capability yields `policy_denied` — it is **never** reported as a site barrier or as success. A verified success is decided before any planner claim is considered, and a planner's claim that a required step was blocked counts only when the trace shows a denial of an action the task type needs, attempted with the task's own keys or sample text and with no permitted alternative (or a Scope Guard pre-flight refusal on the required control itself).
 
-Information-retrieval answers must equal the reviewed value **and** be the value a permitted accessibility-tree observation pairs with the requested label; the same text appearing elsewhere on the page is not enough.
+Information-retrieval answers must equal the reviewed value **and** be the value a permitted accessibility-tree observation pairs with the requested label; the same text appearing elsewhere on the page is not enough. The record keeps the two apart: `observed.observed_fact` is what a permitted observation showed for the label (read by the verifier), and `observed.claimed_value` is the planner's answer, shown in the dashboard as a claim, not as evidence.
 
 Keyboard barriers need evidence that does not depend on how the planner sequenced its actions:
 
@@ -279,11 +279,11 @@ Model output is data only. It is never evaluated or imported, never used as a se
 
 ### Reply protocol
 
-`{"kind": "action", "action": "key_press", "key": "Tab"}`, `text_entry` (`text`), `viewport_configure` (`viewport_width` only), `observe_aria_snapshot`, `observe_focus_state`, `observe_screenshot`, or `{"kind": "stop", "stop_reason": "...", "answer": "..."}` with `answer` only for `answer_found`. Rejected before anything runs: extra or unknown fields, nulls, nested objects, duplicate keys, NaN/Infinity, wrong types (`"320"`, `true`), out-of-range values, unsupported actions (pointer, DOM, scroll, zoom, navigation), unknown keys or stop reasons, action+stop mixtures, fenced or trailing text, replies over 2 KB. A model cannot supply a run id, sequence, persona, scope, budget, URL, selector or success flag. An optional one-line `rationale` is length-checked and then discarded.
+`{"kind": "action", "action": "key_press", "key": "Tab"}`, `text_entry` (`text`), `viewport_configure` (`viewport_width` only), `observe_aria_snapshot`, `observe_focus_state`, `observe_screenshot`, or `{"kind": "stop", "stop_reason": "...", "answer": "..."}` with `answer` only for `answer_found`. Rejected before anything runs: extra or unknown fields, nulls, nested objects, duplicate keys, NaN/Infinity, wrong types (`"320"`, `true`), out-of-range values, unsupported actions (pointer, DOM, scroll, zoom, navigation), unknown keys or stop reasons, action+stop mixtures, fenced or trailing text, malformed Unicode (such as lone surrogates), replies over 2 KB. Other provider output is untrusted too: a failure code that is not a stable code becomes `PROVIDER_UNEXPECTED_ERROR`, and implausible token counts (negative, non-integer, above 10 million) are recorded as not reported. A model cannot supply a run id, sequence, persona, scope, budget, URL, selector or success flag. An optional one-line `rationale` is length-checked and then discarded.
 
 ### Budgets and endings
 
-The 0.4.0 task limits are unchanged and include provider latency: 20 s elapsed per run, 40 steps, 25 interactions, 30 observations, 4 denied attempts. Provider limits only add to them: 30 calls; per decision one retry for a transient error and one repair for an invalid reply (2 retries and 3 repairs per run at most); 10 s per call, cut to the run's remaining time; 32 KB requests; 256 output tokens; 64 KB responses. Each request carries the last 12 steps (only the newest two accessibility-tree texts in full, older ones marked as omitted) plus a cumulative `run_summary`, so pruning never erases progress. A planner that repeats an identical step three times, or learns nothing new for 12 steps, is stopped; ordinary Tab-and-read traversals and typing different sample values do not trigger this.
+The 0.4.0 task limits are unchanged and include provider latency: 20 s elapsed per run, 40 steps, 25 interactions, 30 observations, 4 denied attempts. Provider limits only add to them: 30 calls; per decision one retry for a transient error and one repair for an invalid reply (2 retries and 3 repairs per run at most); 10 s per call, cut to the run's remaining time; 32 KB requests; 256 output tokens; 64 KB responses. Each request carries the last 12 steps (only the newest two accessibility-tree texts in full, older ones marked as omitted) plus a cumulative `run_summary`, so pruning never erases progress. An observation cut at 4,000 characters, including after link redaction, is marked `truncated`. A planner that repeats an identical step three times, or learns nothing new for 12 steps, is stopped; ordinary Tab-and-read traversals and typing different sample values do not trigger this.
 
 | How the run ends | Status |
 |---|---|

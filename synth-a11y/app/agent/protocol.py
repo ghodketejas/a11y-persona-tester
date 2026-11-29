@@ -55,6 +55,7 @@ AGENT_ACTIONS = (
 )
 
 REPLY_NOT_TEXT = "REPLY_NOT_TEXT"
+REPLY_INVALID_UNICODE = "REPLY_INVALID_UNICODE"
 REPLY_EMPTY = "REPLY_EMPTY"
 REPLY_TOO_LARGE = "REPLY_TOO_LARGE"
 REPLY_NOT_JSON = "REPLY_NOT_JSON"
@@ -258,7 +259,11 @@ def _bounded_reply_text(raw: object) -> str:
     text = raw.strip()
     if not text:
         raise ReplyRejected(REPLY_EMPTY)
-    if len(text.encode("utf-8")) > MAX_REPLY_BYTES:
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError:  # e.g. a lone UTF-16 surrogate decoded from the provider envelope
+        raise ReplyRejected(REPLY_INVALID_UNICODE) from None
+    if size > MAX_REPLY_BYTES:
         raise ReplyRejected(REPLY_TOO_LARGE)
     return text
 

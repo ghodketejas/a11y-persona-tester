@@ -150,6 +150,16 @@ def test_observation_view_whitelists_focus_fields_and_never_shares_screenshot_by
     assert isinstance(aria, AriaSnapshotObservation) and aria.truncated and len(aria.untrusted_page_content) == 4000
 
 
+def test_truncation_is_flagged_when_redaction_pushes_text_past_the_bound():
+    links = "\n".join(f'  - link "L{index}":\n    - /url: /a' for index in range(180))
+    text = ("- main:\n" + links + "\n  - paragraph: " + "x" * 4000)[:3990]  # under the bound before redaction
+    view = observation_view(ExecutionResult(
+        sequence=1, outcome=ExecutionOutcome.EXECUTED, reason_code="ALLOWED",
+        observation=ObservationPayload(ActionType.OBSERVE_ARIA_SNAPSHOT, text=text)))
+    assert len(view.untrusted_page_content) == 4000 and view.chars == 3990
+    assert view.truncated  # the model is told that what it sees was cut
+
+
 def test_unprovided_text_is_replayed_to_the_model_as_a_length_only():
     from app.agent.protocol import parse_agent_reply
 

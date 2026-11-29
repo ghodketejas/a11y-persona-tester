@@ -10,6 +10,7 @@ never caught, so cancellation reaches the caller immediately.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from dataclasses import dataclass, field, replace
 from typing import Awaitable, Callable
@@ -46,6 +47,7 @@ END_CALL_LIMIT = "call_limit"
 END_TIME_LIMIT = "time_limit"
 END_REQUEST_TOO_LARGE = "request_too_large"
 MAX_RECORDED_REJECTIONS = 10
+_STABLE_CODE = re.compile(r"[A-Z0-9_]{1,64}")
 
 
 @dataclass(frozen=True)
@@ -157,9 +159,9 @@ class PlanningSession:
                     continue
                 if self._may_repair(error.kind, repaired):
                     repaired = True
-                    current = current.with_note(repair_note(error.reason_code))
+                    current = current.with_note(repair_note(stable_code(error.reason_code)))
                     continue
-                raise PlannerFailure(error.reason_code, _end_reason_for(error.kind)) from None
+                raise PlannerFailure(stable_code(error.reason_code), _end_reason_for(error.kind)) from None
             except ReplyRejected as rejected:
                 if self._may_repair(FailureKind.INVALID_OUTPUT, repaired):
                     repaired = True
@@ -228,7 +230,7 @@ class PlanningSession:
         if not isinstance(reply, ProviderReply) or not isinstance(reply.text, str):
             self._stats.provider_errors += 1
             raise ProviderError(PROVIDER_UNEXPECTED_ERROR, FailureKind.FATAL)
-        self._stats.add_usage(reply.usage if isinstance(reply.usage, ProviderUsage) else ProviderUsage())
+        self._stats.add_usage(reply.usage.bounded() if isinstance(reply.usage, ProviderUsage) else ProviderUsage())
         return reply
 
     def _timeout_failure(self, window: float) -> Exception:
@@ -263,3 +265,10 @@ class PlanningSession:
 
 def _end_reason_for(kind: FailureKind) -> str:
     return END_INVALID_OUTPUT if kind == FailureKind.INVALID_OUTPUT else END_PROVIDER_FAILURE
+
+
+def stable_code(code: object) -> str:
+    """A provider's failure code is provider output too: keep it only if it is a stable code."""
+    if isinstance(code, str) and _STABLE_CODE.fullmatch(code):
+        return code
+    return PROVIDER_UNEXPECTED_ERROR

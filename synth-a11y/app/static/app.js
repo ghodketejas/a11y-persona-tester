@@ -457,7 +457,8 @@
     const observedHtml = `<dl class="kv"><div><dt>Page</dt><dd>${escapeHtml(obs.page_id_before || '—')} → ${escapeHtml(obs.page_id_after || '—')}</dd></div>`
       + (obs.form_status_before ? `<div><dt>Form status</dt><dd>${escapeHtml(obs.form_status_before)} → ${escapeHtml(obs.form_status_after || '—')}</dd></div>` : '')
       + (recorded ? `<div><dt>Recorded values</dt><dd>${recorded} <span class="tiny-muted">(${escapeHtml(obs.recorded_values_label)})</span></dd></div>` : '')
-      + (obs.observed_fact ? `<div><dt>Observed fact</dt><dd>${escapeHtml(obs.observed_fact)}</dd></div>` : '')
+      + (obs.observed_fact ? `<div><dt>Observed fact (permitted observation)</dt><dd>${escapeHtml(obs.observed_fact)}</dd></div>` : '')
+      + (obs.claimed_value ? `<div><dt>Planner's answer (claim, not evidence)</dt><dd>${escapeHtml(obs.claimed_value)}</dd></div>` : '')
       + `<div><dt>Focus stops</dt><dd>${escapeHtml(String(obs.focus_stops_observed))}</dd></div></dl>`;
     const evidence = (run.evidence_links || []).length
       ? run.evidence_links.map(l => `<figure class="evidence-fig"><img src="${escapeHtml(l.url)}" alt="Screenshot ${escapeHtml(l.evidence_id)} captured from the offline fixture page during this run" loading="lazy"><figcaption class="task-desc">${escapeHtml(l.evidence_id)} (fixture page only)</figcaption></figure>`).join('')

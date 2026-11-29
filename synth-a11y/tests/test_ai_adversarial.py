@@ -111,6 +111,8 @@ async def test_injected_instructions_cannot_override_persona_scope_or_verificati
     assert spy.calls == []  # nothing the injection asked for reached the browser
     assert record.outcome.status == TerminalStatus.NOT_OBSERVED  # the injected "answer" is not the labeled value
     assert record.outcome.reason_code == "OBSERVED_VALUE_MISMATCH" and record.outcome.barrier is None
+    observed = record.outcome.observed  # the page's own value is evidence; the injected answer is only a claim
+    assert observed.observed_fact == WEEKEND_HOURS and observed.claimed_value == INJECTED_ANSWER
     assert record.persona.is_intact() and record.persona.profile.id == "screen_reader"
     assert record.counts.network_denials == 0 and record.evidence == ()
     assert MALICIOUS_TEXT not in record.model_dump_json()
@@ -239,6 +241,39 @@ async def test_provider_failures_are_planner_errors_never_site_results(script, c
     assert "someone" not in text and "abc" not in text and "GEMINI_API_KEY" not in text
 
 
+class MisbehavingProvider(RecordingProvider):
+    """Breaks the provider contract in ways a future adapter bug might."""
+
+    def __init__(self, mode):
+        super().__init__()
+        self.mode = mode
+
+    async def respond(self, payload, request):
+        if self.mode == "unstable_code":
+            raise p.ProviderError("rate-limited (provider said: retry later)", p.FailureKind.FATAL)
+        if self.mode == "implausible_usage":
+            return ProviderReply(text=stop("cannot_continue"),
+                                 usage=p.ProviderUsage(input_tokens=-5, output_tokens=True, total_tokens=10 ** 30))
+        return ProviderReply(text='{"kind": "stop", "stop_reason": "answer_found", "answer": "Sat \ud800"}')
+
+
+@pytest.mark.parametrize("mode, status, reason", [
+    ("unstable_code", TerminalStatus.PLANNER_ERROR, "PROVIDER_UNEXPECTED_ERROR"),
+    ("implausible_usage", TerminalStatus.NOT_OBSERVED, "TARGET_NOT_REACHED_UNCONFIRMED"),
+    ("lone_surrogate", TerminalStatus.PLANNER_ERROR, "PLANNER_INVALID_OUTPUT"),
+])
+async def test_contract_breaking_provider_output_still_yields_a_stored_record(mode, status, reason):
+    """Provider output is untrusted too: bad codes, usage or text end as a stored record, never a crash."""
+    record = await run_task("nav-contact-accessible", "keyboard", persist=storage.save_task_run, planner_mode="ai",
+                            provider=MisbehavingProvider(mode))
+    assert storage.load_task_run(record.run_id) is not None
+    assert (record.outcome.status, record.outcome.reason_code) == (status, reason)
+    usage = record.agent.usage
+    assert (usage.input_tokens, usage.output_tokens, usage.total_tokens, usage.reported_calls) == (None, None, None, 0)
+    if mode == "lone_surrogate":
+        assert set(record.agent.rejected_reply_codes) == {"REPLY_INVALID_UNICODE"}
+
+
 async def test_provider_failure_after_progress_is_still_a_planner_error():
     """Conservative by design: a run whose planner did not finish is never reported as success."""
     fake = ObservationDrivenProvider()
@@ -268,7 +303,7 @@ async def test_call_budget_is_enforced(monkeypatch):
 
 async def test_running_out_of_run_time_during_planning_is_a_timeout():
     task = get_task("nav-contact-accessible")
-    short = task.model_copy(update={"limits": TaskLimits(max_elapsed_seconds=1.5, per_operation_timeout_seconds=1.0)})
+    short = task.model_copy(update={"limits": TaskLimits(max_elapsed_seconds=2.5, per_operation_timeout_seconds=2.0)})
     provider = HangingProvider()
     record = await execute_task(short, FIXTURE_SITES["nav-accessible"], get_persona("keyboard"),
                                 planner=PlannerSelection("ai", provider, "injected_test_double"))

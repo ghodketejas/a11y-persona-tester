@@ -313,11 +313,11 @@ def _evaluate_observed_fact(
     condition: ObservedFactCondition, claim: str | None, executor: TaskExecutor
 ) -> ConditionResult:
     if claim is None:
-        return ConditionResult(kind="observed_fact", satisfied=False, detail="no value was observed")
+        return ConditionResult(kind="observed_fact", satisfied=False, detail="the planner reported no value")
     paired_with_label = _claim_paired_with_label(claim, condition.fact_label, executor)
     equals_expected = claim == condition.expected_value
     detail = (
-        f"observed value equals expected: {equals_expected}; "
+        f"planner's answer equals the reviewed value: {equals_expected}; "
         f"paired with '{condition.fact_label}' in a permitted observation: {paired_with_label}"
     )
     return ConditionResult(
@@ -327,10 +327,31 @@ def _evaluate_observed_fact(
 
 def _claim_paired_with_label(claim: str, label: str, executor: TaskExecutor) -> bool:
     """The claim must be the value a permitted snapshot shows for ``label``, not text found elsewhere."""
-    return any(
-        item.kind == ActionType.OBSERVE_ARIA_SNAPSHOT and extract_labeled_value(item.text, label) == claim
-        for item in executor.observed_texts
+    return claim in _labeled_values(label, executor)
+
+
+def _labeled_values(label: str, executor: TaskExecutor) -> list[str]:
+    """Values that permitted aria snapshots showed for ``label``, oldest first."""
+    values = (
+        extract_labeled_value(item.text, label)
+        for item in executor.observed_texts if item.kind == ActionType.OBSERVE_ARIA_SNAPSHOT
     )
+    return [value for value in values if value is not None]
+
+
+def observed_fact_value(task: TaskDefinition, claim: str | None, executor: TaskExecutor) -> str | None:
+    """What a permitted observation showed for the requested label, read by trusted code.
+
+    A planner's answer is only echoed here when an observation really paired it
+    with the label; otherwise the latest observed value (or nothing) is recorded.
+    """
+    condition = next((c for c in task.success_conditions if isinstance(c, ObservedFactCondition)), None)
+    if condition is None:
+        return None
+    values = _labeled_values(condition.fact_label, executor)
+    if claim is not None and claim in values:
+        return claim
+    return values[-1] if values else None
 
 
 # --- barrier evidence ------------------------------------------------------------
@@ -551,8 +572,10 @@ async def verify_run(
 
 
 async def _outcome_from_state(task, executor, probe, initial, final, report, restrictions) -> VerifiedOutcome:
-    conditions = evaluate_conditions(task, initial, final, report.claimed_answer, executor)
-    observed = _observed_result(initial, final, report.claimed_answer, _focus_stops(executor))
+    claim = report.claimed_answer
+    conditions = evaluate_conditions(task, initial, final, claim, executor)
+    observed = _observed_result(initial, final, claim, _focus_stops(executor),
+                                observed_fact=observed_fact_value(task, claim, executor))
     criteria = tuple(describe_success_conditions(task))
     if conditions and all(c.satisfied for c in conditions):
         return VerifiedOutcome(
@@ -664,7 +687,7 @@ def _focus_stops(executor: TaskExecutor) -> int:
 
 
 def _observed_result(
-    initial: PageState, final: PageState, claim: str | None, focus_stops: int
+    initial: PageState, final: PageState, claim: str | None, focus_stops: int, *, observed_fact: str | None = None
 ) -> ObservedResult:
     return ObservedResult(
         page_id_before=initial.page_id,
@@ -672,7 +695,8 @@ def _observed_result(
         form_status_before=initial.form_status,
         form_status_after=final.form_status,
         recorded_values=dict(final.values),
-        observed_fact=sanitize_text(claim, 120) if claim else None,
+        observed_fact=sanitize_text(observed_fact, 120) if observed_fact else None,
+        claimed_value=sanitize_text(claim, 120) if claim else None,
         focus_stops_observed=focus_stops,
     )
 

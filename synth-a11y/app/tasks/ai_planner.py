@@ -202,9 +202,11 @@ def observation_view(result: ExecutionResult) -> Observation | None:
     if observation.kind == ActionType.OBSERVE_FOCUS_STATE:
         return FocusObservation(untrusted_page_content=_focus_content(observation.data))
     if observation.kind == ActionType.OBSERVE_ARIA_SNAPSHOT:
-        text = redact_link_targets(observation.text)[:MAX_OBSERVATION_CHARS]
-        truncated = len(observation.text) >= MAX_OBSERVATION_CHARS
-        return AriaSnapshotObservation(untrusted_page_content=text, chars=len(observation.text), truncated=truncated)
+        redacted = redact_link_targets(observation.text)
+        truncated = len(observation.text) >= MAX_OBSERVATION_CHARS or len(redacted) > MAX_OBSERVATION_CHARS
+        return AriaSnapshotObservation(
+            untrusted_page_content=redacted[:MAX_OBSERVATION_CHARS], chars=len(observation.text), truncated=truncated
+        )
     return None
 
 

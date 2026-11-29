@@ -66,8 +66,9 @@ DECOY_OTHER_LABEL = info_page(
 )
 
 
-@pytest.mark.parametrize("html", [DECOY_SENTENCE, DECOY_OTHER_LABEL], ids=["sentence", "other_label"])
-async def test_expected_value_found_elsewhere_on_the_page_is_not_success(monkeypatch, html):
+@pytest.mark.parametrize("html, shown", [(DECOY_SENTENCE, "Closed"), (DECOY_OTHER_LABEL, "Sun 12:00-13:00")],
+                         ids=["sentence", "other_label"])
+async def test_expected_value_found_elsewhere_on_the_page_is_not_success(monkeypatch, html, shown):
     """Fails against the CP5 substring check: the expected text is present, just not as the labeled value."""
     task = get_task("info-hours-accessible")
     use(monkeypatch, task.task_id, scripted([ARIA], PlannerReport(StopReason.COMPLETED, claimed_answer=WEEKEND_HOURS)))
@@ -75,6 +76,8 @@ async def test_expected_value_found_elsewhere_on_the_page_is_not_success(monkeyp
     assert record.outcome.status == TerminalStatus.NOT_OBSERVED
     assert record.outcome.reason_code == "OBSERVED_VALUE_MISMATCH"
     assert "paired with 'Weekend hours' in a permitted observation: False" in record.outcome.conditions[0].detail
+    observed = record.outcome.observed  # evidence is what the page showed for the label; the claim is kept apart
+    assert (observed.observed_fact, observed.claimed_value) == (shown, WEEKEND_HOURS)
 
 
 @pytest.mark.parametrize("claim", ["Mon-Fri 08:00-20:00", "Weekend hours", "Sat 10:00-14:00 "])
@@ -91,6 +94,8 @@ async def test_fabricated_answer_without_any_observation_is_never_success(monkey
     use(monkeypatch, task_id, scripted([], PlannerReport(StopReason.COMPLETED, claimed_answer=WEEKEND_HOURS)))
     record = await run_task(task_id, "keyboard")
     assert record.outcome.status == TerminalStatus.NOT_OBSERVED and record.outcome.barrier is None
+    assert record.outcome.observed.observed_fact is None  # never observed, so never recorded as observed
+    assert record.outcome.observed.claimed_value == WEEKEND_HOURS
 
 
 async def test_correctly_paired_value_is_still_success(monkeypatch):
