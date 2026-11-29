@@ -26,8 +26,14 @@
         return `${detail.status || 'error'}: ${detail.reason || 'request failed'}`;
       }
     }
+    if (detail && typeof detail === 'object' && !Array.isArray(detail) && detail.message) {
+      return String(detail.message);
+    }
     if (Array.isArray(detail)) {
-      return detail.map(item => item.msg || JSON.stringify(item)).join('; ') || `Request failed`;
+      return detail.map(item => {
+        if (item.message) return item.field ? `${item.field}: ${item.message}` : item.message;
+        return item.msg || JSON.stringify(item);
+      }).join('; ') || `Request failed`;
     }
     return null;
   }
@@ -171,6 +177,7 @@
     el.querySelectorAll('[data-inspect]').forEach(btn => btn.addEventListener('click', () => inspectPersona(btn.getAttribute('data-inspect'))));
     el.querySelectorAll('[data-accept]').forEach(btn => btn.addEventListener('click', () => acceptPersona(btn.getAttribute('data-accept'))));
     el.querySelectorAll('[data-discard]').forEach(btn => btn.addEventListener('click', () => discardPersona(btn.getAttribute('data-discard'))));
+    populateTaskPersonas();
   }
   async function inspectPersona(id) {
     try {
@@ -323,6 +330,152 @@
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   });
+  // ---- Deterministic task runs (offline fixtures only) -------------------------
+  const TASK_STATUS_LABELS = {
+    success: 'Success (verified)',
+    accessibility_barrier: 'Accessibility barrier observed',
+    not_observed: 'Not observed (inconclusive)',
+    policy_denied: 'Stopped: persona policy denied a required step',
+    scope_denied: 'Stopped: scope guard denied a required step',
+    timeout: 'Timed out',
+    step_limit: 'Step limit reached',
+    execution_error: 'Execution error',
+    cancelled: 'Cancelled',
+  };
+  let taskCatalog = [];
+  const taskStatusEl = byId('task-status');
+  function setTaskStatus(message, error=false) {
+    taskStatusEl.textContent = message;
+    taskStatusEl.classList.toggle('error', error);
+  }
+  function taskStatusLabel(status) {
+    return TASK_STATUS_LABELS[status] || String(status || 'unknown');
+  }
+  function taskPill(status) {
+    return `<span class="task-pill status-${escapeHtml(status)}">${escapeHtml(taskStatusLabel(status))}</span>`;
+  }
+  function populateTaskPersonas() {
+    const select = byId('task-persona');
+    if (!select) return;
+    const previous = select.value;
+    const active = library.filter(p => p.review_status === 'active');
+    select.innerHTML = active.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.display_name || p.id)}</option>`).join('');
+    if (active.some(p => p.id === previous)) select.value = previous;
+    renderTaskScope();
+  }
+  function renderTaskScope() {
+    const el = byId('task-scope');
+    const task = taskCatalog.find(t => t.task_id === byId('task-select').value);
+    if (!task) { el.innerHTML = ''; return; }
+    const personaId = byId('task-persona').value;
+    const persona = library.find(p => p.id === personaId);
+    const personaActions = persona && persona.capabilities && persona.capabilities.allowed_actions;
+    const scope = task.scope;
+    el.innerHTML = `<p class="task-desc"><strong>Objective:</strong> ${escapeHtml(task.objective)}</p>`
+      + `<dl class="kv"><div><dt>Fixture page</dt><dd>${escapeHtml(scope.approved_paths.join(', '))} (offline, in-memory)</dd></div>`
+      + `<div><dt>Scope permits</dt><dd>${escapeHtml(scope.permitted_actions.join(', '))}</dd></div>`
+      + `<div><dt>Keys allowed</dt><dd>${escapeHtml(scope.allowed_keys.join(', ') || 'none')}</dd></div>`
+      + (personaActions ? `<div><dt>Persona allows</dt><dd>${escapeHtml(personaActions.join(', '))}</dd></div>` : '')
+      + `<div><dt>Network</dt><dd>${escapeHtml(scope.network_egress)}; external navigation ${escapeHtml(scope.external_navigation)}</dd></div>`
+      + `<div><dt>Limits</dt><dd>${escapeHtml(String(task.limits.max_total_steps))} steps, ${escapeHtml(String(task.limits.max_elapsed_seconds))}s, ${escapeHtml(String(task.limits.max_denied_attempts))} denied attempts</dd></div>`
+      + `<div><dt>Success criterion</dt><dd>${escapeHtml(task.success_criterion.join(' '))}</dd></div></dl>`
+      + `<p class="task-desc">Effective actions are the intersection of persona and scope; both layers decide every action. Fixture design note: ${escapeHtml(task.fixture_design_expectation.note)} (${escapeHtml(task.fixture_design_expectation.caution)})</p>`;
+  }
+  async function loadTaskCatalog() {
+    try {
+      const data = await jsonFetch('/api/tasks');
+      taskCatalog = data.tasks || [];
+      byId('task-select').innerHTML = taskCatalog.map(t => `<option value="${escapeHtml(t.task_id)}">${escapeHtml(t.title)}</option>`).join('');
+      renderTaskScope();
+    } catch (e) {
+      setTaskStatus('Could not load the task catalog: ' + e.message, true);
+    }
+  }
+  function renderTraceEvent(ev) {
+    const params = Object.keys(ev.parameters || {}).length ? ` <code>${escapeHtml(JSON.stringify(ev.parameters))}</code>` : '';
+    const decision = (d) => d ? `${escapeHtml(d.layer)}: ${d.allowed ? 'allowed' : 'DENIED'} (${escapeHtml(d.reason_code)})` : '';
+    const obs = ev.observation_summary ? `<div class="trace-obs">${escapeHtml(ev.observation_summary)}</div>` : '';
+    const note = ev.note ? `<div class="trace-obs">${escapeHtml(ev.note)}</div>` : '';
+    const net = ev.network_denials ? `<div class="trace-obs">Network requests denied: ${escapeHtml(String(ev.network_denials))}</div>` : '';
+    return `<li class="trace-event ${ev.outcome === 'executed' ? '' : 'trace-blocked'}"><div><strong>${escapeHtml(ev.action)}</strong>${params} — ${escapeHtml(ev.outcome)} <span class="tiny-muted">(${escapeHtml(ev.reason_code)})</span></div>`
+      + `<div class="trace-decisions">${decision(ev.persona_decision)} · ${decision(ev.scope_decision)}</div>${obs}${note}${net}</li>`;
+  }
+  function renderTaskRun(run) {
+    const o = run.outcome;
+    const c = run.counts;
+    const conditions = (o.conditions || []).map(x => `<li>${escapeHtml(x.kind)}: ${x.satisfied ? 'satisfied' : 'not satisfied'} — ${escapeHtml(x.detail)}</li>`).join('');
+    const barrier = o.barrier ? `<p class="task-desc"><strong>Barrier:</strong> ${escapeHtml(o.barrier.kind)} — ${escapeHtml(o.barrier.detail)} (probe-confirmed: ${escapeHtml(String(o.barrier.probe_confirmed))}; trace step(s) ${escapeHtml(o.barrier.evidence_sequences.join(', '))})</p>` : '';
+    const r = o.restrictions || {};
+    const restrictions = (r.policy_denials || r.scope_denials)
+      ? `<p class="task-desc"><strong>Denials:</strong> ${escapeHtml(String(r.policy_denials))} persona policy, ${escapeHtml(String(r.scope_denials))} scope. ${r.required_step_blocked_by ? 'A required step was blocked by ' + escapeHtml(r.required_step_blocked_by) + '.' : ''}</p>` : '';
+    const obs = o.observed || {};
+    const recorded = Object.entries(obs.recorded_values || {}).map(([k, v]) => `${escapeHtml(k)}=${escapeHtml(v)}`).join(', ');
+    const observedHtml = `<dl class="kv"><div><dt>Page</dt><dd>${escapeHtml(obs.page_id_before || '—')} → ${escapeHtml(obs.page_id_after || '—')}</dd></div>`
+      + (obs.form_status_before ? `<div><dt>Form status</dt><dd>${escapeHtml(obs.form_status_before)} → ${escapeHtml(obs.form_status_after || '—')}</dd></div>` : '')
+      + (recorded ? `<div><dt>Recorded values</dt><dd>${recorded} <span class="tiny-muted">(${escapeHtml(obs.recorded_values_label)})</span></dd></div>` : '')
+      + (obs.observed_fact ? `<div><dt>Observed fact</dt><dd>${escapeHtml(obs.observed_fact)}</dd></div>` : '')
+      + `<div><dt>Focus stops</dt><dd>${escapeHtml(String(obs.focus_stops_observed))}</dd></div></dl>`;
+    const evidence = (run.evidence_links || []).length
+      ? run.evidence_links.map(l => `<figure class="evidence-fig"><img src="${escapeHtml(l.url)}" alt="Screenshot ${escapeHtml(l.evidence_id)} captured from the offline fixture page during this run" loading="lazy"><figcaption class="task-desc">${escapeHtml(l.evidence_id)} (fixture page only)</figcaption></figure>`).join('')
+      : '<p class="task-desc">No screenshot evidence: this persona or scope does not permit visual observation.</p>';
+    const trace = (run.trace || []).map(renderTraceEvent).join('');
+    byId('task-result').innerHTML = `<article class="report-panel task-panel">`
+      + `<div class="panel-heading"><h3>${escapeHtml(run.task.title)}</h3>${taskPill(o.status)}</div>`
+      + `<p>${escapeHtml(o.summary)} <span class="tiny-muted">(${escapeHtml(o.reason_code)})</span></p>`
+      + `<p class="task-desc">Persona: <strong>${escapeHtml(run.persona.profile.display_name)}</strong> · ${escapeHtml(String(c.total_steps))} step(s): ${escapeHtml(String(c.interactions))} interaction(s), ${escapeHtml(String(c.observations))} observation(s), ${escapeHtml(String(c.denied_attempts))} denied · ${escapeHtml(String(c.elapsed_ms))} ms</p>`
+      + barrier + restrictions
+      + `<h4>Expected vs observed</h4><p class="task-desc">${escapeHtml((o.expected_criteria || []).join(' '))}</p><ul class="task-list">${conditions}</ul>${observedHtml}`
+      + `<details open class="trace-details"><summary>Action trace (${escapeHtml(String((run.trace || []).length))} events)</summary><ol class="trace-list">${trace}</ol></details>`
+      + `<h4>Evidence</h4>${evidence}`
+      + `<p class="task-desc">${(run.disclaimers || []).map(escapeHtml).join(' ')}</p></article>`;
+  }
+  async function refreshTaskHistory() {
+    const el = byId('task-history');
+    try {
+      const data = await jsonFetch('/api/task-runs?limit=20');
+      const runs = data.runs || [];
+      if (!runs.length) { el.innerHTML = '<p class="empty-copy">No task runs yet.</p>'; return; }
+      el.innerHTML = runs.map(r => `<button class="history-row" data-run="${escapeHtml(r.run_id)}" type="button"><span class="history-info"><span class="history-url">${escapeHtml(r.task_title)}</span><span class="history-date">${escapeHtml(r.persona_id)} · ${escapeHtml(new Date(r.created_at).toLocaleString())}</span></span><span class="history-count">${escapeHtml(taskStatusLabel(r.status))} · ${escapeHtml(String(r.action_count))} action(s) ↗</span></button>`).join('');
+      el.querySelectorAll('button[data-run]').forEach(b => b.addEventListener('click', async () => {
+        try {
+          renderTaskRun(await jsonFetch('/api/task-runs/' + encodeURIComponent(b.dataset.run)));
+          byId('task-result').focus();
+        } catch (err) { setTaskStatus(err.message, true); }
+      }));
+    } catch (e) { setTaskStatus('Could not load task run history: ' + e.message, true); }
+  }
+  const taskForm = byId('task-run-form');
+  if (taskForm) {
+    byId('task-select').addEventListener('change', renderTaskScope);
+    byId('task-persona').addEventListener('change', renderTaskScope);
+    byId('task-refresh-btn').addEventListener('click', refreshTaskHistory);
+    taskForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      const btn = byId('task-run-btn');
+      btn.disabled = true;
+      btn.querySelector('span').textContent = 'Running task…';
+      setTaskStatus('Running the scripted task on the offline fixture. This takes a few seconds.');
+      try {
+        // Only identifiers are sent; scope, limits and capabilities are server-side.
+        const run = await jsonFetch('/api/task-runs', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({task_id: byId('task-select').value, persona_id: byId('task-persona').value}),
+        });
+        renderTaskRun(run);
+        setTaskStatus(`Finished: ${taskStatusLabel(run.outcome.status)}.`);
+        byId('task-result').focus();
+        await refreshTaskHistory();
+      } catch (err) {
+        setTaskStatus(err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.querySelector('span').textContent = 'Run task';
+      }
+    });
+  }
+  loadTaskCatalog();
+  refreshTaskHistory();
   refreshLibrary();
   refreshHistory();
 })();

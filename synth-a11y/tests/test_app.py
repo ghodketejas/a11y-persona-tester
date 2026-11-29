@@ -45,7 +45,7 @@ def test_health():
     payload = response.json()
     assert payload["ok"] is True
     assert payload["app"] == "Synth A11y"
-    assert payload["version"] == "0.3.0"
+    assert payload["version"] == "0.4.0"
     assert DEMO_URL in payload["fixtures"]
     assert DEMO_ACCESSIBLE in payload["fixtures"]
 
@@ -143,7 +143,7 @@ def test_demo_scan_legacy_baseline():
     assert result["ai_status"] == "not_requested"
     assert result["ai_summary"] is None
     assert result["schema_version"] == "2.0"
-    assert result["app_version"] == "0.3.0"
+    assert result["app_version"] == "0.4.0"
     assert client.get("/api/scans/" + result["id"]).status_code == 200
     assert any(x["id"] == result["id"] for x in client.get("/api/scans").json())
 

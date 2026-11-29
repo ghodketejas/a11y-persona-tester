@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Maple Library - Request a card</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 1rem; }
+    input { font: inherit; padding: .3rem; }
+    .btn { display: inline-block; padding: .4rem .8rem; background: #1a56db; color: #fff; cursor: pointer; }
+    :focus { outline: 3px solid #1a56db; }
+  </style>
+</head>
+<body>
+  <main id="main">
+    <h1>Request a library card</h1>
+    <div id="request-form">
+      <p><label for="full-name">Full name</label> <input id="full-name" name="full-name" type="text" autocomplete="off"></p>
+      <p><label for="email">Email</label> <input id="email" name="email" type="email" autocomplete="off"></p>
+      <!-- Focusable and named, but only wired to mouse events (keyboard-inoperable). -->
+      <span class="btn" id="send-request" role="button" tabindex="0" onmousedown="recordLocally()">Send request</span>
+    </div>
+    <p id="form-status" role="status" data-state="idle">Not submitted.</p>
+  </main>
+  <script>
+    function recordLocally() {
+      var status = document.getElementById('form-status');
+      status.dataset.state = 'confirmed';
+      status.textContent = 'Request recorded locally. Nothing was sent.';
+    }
+  </script>
+</body>
+</html>

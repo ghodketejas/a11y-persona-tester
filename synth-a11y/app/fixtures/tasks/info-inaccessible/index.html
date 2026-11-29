@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Maple Library - Visiting</title>
+  <style>body { font-family: system-ui, sans-serif; margin: 1rem; }</style>
+</head>
+<body>
+  <main id="main">
+    <h1>Visiting Maple Library</h1>
+    <h2>Weekday hours</h2>
+    <p>Mon-Fri 08:00-20:00</p>
+    <h2>Weekend hours</h2>
+    <!-- Visible text drawn on a canvas: no text alternative in the accessibility tree. -->
+    <canvas id="weekend-hours" width="260" height="36"></canvas>
+  </main>
+  <script>
+    var ctx = document.getElementById('weekend-hours').getContext('2d');
+    ctx.font = '20px sans-serif';
+    ctx.fillText('Sat 10:00-14:00', 4, 26);
+  </script>
+</body>
+</html>

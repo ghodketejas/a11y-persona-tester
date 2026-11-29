@@ -35,7 +35,52 @@ def _connect():
       base_profile_id TEXT NOT NULL,
       document TEXT NOT NULL
     )""")
+    # Additive Checkpoint 5 table — deterministic task runs, separate from scans.
+    conn.execute("""CREATE TABLE IF NOT EXISTS task_runs (
+      id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL,
+      task_id TEXT NOT NULL,
+      persona_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      document TEXT NOT NULL
+    )""")
     return conn
+
+
+def save_task_run_document(
+    run_id: str, created_at: str, task_id: str, persona_id: str, status: str, document: str
+) -> None:
+    """Insert a validated task-run document. Existing runs are never overwritten."""
+    conn = _connect()
+    try:
+        conn.execute(
+            "INSERT INTO task_runs(id, created_at, task_id, persona_id, status, document) "
+            "VALUES(?,?,?,?,?,?)",
+            (run_id, created_at, task_id, persona_id, status, document),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_task_run_document(run_id: str) -> str | None:
+    conn = _connect()
+    try:
+        row = conn.execute("SELECT document FROM task_runs WHERE id=?", (run_id,)).fetchone()
+    finally:
+        conn.close()
+    return row["document"] if row else None
+
+
+def list_task_run_documents(limit: int = 30) -> list[str]:
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT document FROM task_runs ORDER BY created_at DESC LIMIT ?", (limit,)
+        ).fetchall()
+    finally:
+        conn.close()
+    return [row["document"] for row in rows]
 
 
 def save_scan(result: dict) -> dict:

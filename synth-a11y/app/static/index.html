@@ -11,7 +11,7 @@
   <header class="topbar">
     <div class="container topinner">
       <div class="logo" aria-label="Synth A11y home"><span class="logo-mark" aria-hidden="true">◈</span><span>Synth<span class="logo-accent">A11y</span></span></div>
-      <span class="top-meta"><span class="online-dot"></span> Senior Design Prototype <span class="version">v0.3</span></span>
+      <span class="top-meta"><span class="online-dot"></span> Senior Design Prototype <span class="version">v0.4</span></span>
     </div>
   </header>
   <main id="main" class="container">
@@ -40,8 +40,8 @@
       <div id="status" class="status" role="status" aria-live="polite"></div>
     </section>
     <section class="personas-section" aria-label="Persona library">
-      <div class="section-head"><div><span class="overline">02 / PERSONA LIBRARY</span><h2>Select testing profiles</h2></div><span class="quiet-label">Policy-validated · not task runs yet</span></div>
-      <p class="section-note">Selection is deliberate configuration metadata. Generic scans still run the same engine; Checkpoint 5 will enforce persona policy on every action. Built-ins are immutable.</p>
+      <div class="section-head"><div><span class="overline">02 / PERSONA LIBRARY</span><h2>Select testing profiles</h2></div><span class="quiet-label">Policy-validated</span></div>
+      <p class="section-note">Selection on a generic scan is configuration metadata only; generic scans run the same engine. Persona policy is enforced on every action in the task runs below. Built-ins are immutable.</p>
       <div id="persona-library" class="persona-library" role="group" aria-label="Available personas"></div>
       <div class="persona-tools">
         <details class="persona-config">
@@ -82,8 +82,31 @@
       </div>
       <div id="persona-detail" class="persona-detail" aria-live="polite"></div>
     </section>
+    <section class="tasks-section" aria-labelledby="tasks-title">
+      <div class="section-head"><div><span class="overline">03 / TASK RUNS</span><h2 id="tasks-title">Deterministic persona task runs</h2></div><span class="quiet-label">Offline fixtures only · no external sites</span></div>
+      <p class="section-note">A task run executes scripted keyboard actions on a reviewed, built-in practice page. Every action is checked against the active persona <em>and</em> the approved scope before it runs. This is separate from generic scans above: it is an accessibility-testing approximation, not disability simulation, a real screen reader, or WCAG certification.</p>
+      <form id="task-run-form" class="scan-card">
+        <div class="form-grid">
+          <label for="task-persona">Active persona
+            <select id="task-persona" required aria-describedby="task-persona-help"></select>
+          </label>
+          <label for="task-select">Catalog task
+            <select id="task-select" required aria-describedby="task-scope"></select>
+          </label>
+        </div>
+        <div class="input-notes"><span id="task-persona-help">Only reviewed, active personas can run tasks. Drafts and discarded profiles are refused.</span><span>The browser can only reach the built-in fixture page; any other address is refused.</span></div>
+        <div id="task-scope" class="task-scope" aria-live="polite"></div>
+        <div class="form-footer"><span class="helper">One run at a time. Results are stored locally.</span>
+          <button class="primary-button" id="task-run-btn" type="submit"><span>Run task</span><span class="button-arrow" aria-hidden="true">↗</span></button>
+        </div>
+      </form>
+      <div id="task-status" class="status" role="status" aria-live="polite"></div>
+      <div id="task-result" class="task-result" tabindex="-1" aria-label="Task run result"></div>
+      <div class="section-head task-history-head"><div><h3>Recent task runs</h3></div><button id="task-refresh-btn" class="text-button" type="button">Refresh task runs ↻</button></div>
+      <div id="task-history" class="history-list"><p class="empty-copy">No task runs yet.</p></div>
+    </section>
     <section id="results" class="results hidden" aria-labelledby="results-title">
-      <div class="section-head"><div><span class="overline">03 / SCAN REPORT</span><h2 id="results-title">Accessibility findings</h2></div><button id="download-btn" class="secondary-button" type="button">Download JSON report ↓</button></div>
+      <div class="section-head"><div><span class="overline">04 / SCAN REPORT</span><h2 id="results-title">Accessibility findings</h2></div><button id="download-btn" class="secondary-button" type="button">Download JSON report ↓</button></div>
       <div id="report-meta" class="report-meta"></div>
       <div id="metrics" class="metrics"></div>
       <div class="reports-grid">
@@ -91,7 +114,7 @@
         <div class="right-panels"><div class="report-panel"><h3>Keyboard task probe</h3><div id="keyboard-details"></div></div><div class="report-panel"><h3>Reflow &amp; engines</h3><div id="engine-details"></div></div><div class="report-panel"><h3>Evidence</h3><div id="evidence-details"></div></div><div class="report-panel"><h3>AI summary <span class="tiny-muted">opt-in</span></h3><div id="ai-details" class="panel-text"></div></div><div class="report-panel disclaimer"><h3>Important limitation</h3><p>These are limited automated heuristics plus axe-core. They are <strong>not</strong> certification of WCAG compliance and do not replace human testing with assistive technologies. Incomplete checks are not passes.</p></div></div>
       </div>
     </section>
-    <section class="history-section"><div class="section-head"><div><span class="overline">04 / ARCHIVE</span><h2>Recent scans</h2></div><button id="refresh-btn" class="text-button" type="button">Refresh history ↻</button></div><div id="history" class="history-list"><p class="empty-copy">No scans yet. Run the built-in demo to create your first report.</p></div></section>
+    <section class="history-section"><div class="section-head"><div><span class="overline">05 / ARCHIVE</span><h2>Recent scans</h2></div><button id="refresh-btn" class="text-button" type="button">Refresh history ↻</button></div><div id="history" class="history-list"><p class="empty-copy">No scans yet. Run the built-in demo to create your first report.</p></div></section>
   </main>
   <footer><div class="container footer-inner"><span>© 2026 Synth A11y · Senior Design MVP</span><span>AI-Driven Synthetic User Testing Platform</span></div></footer>
   <script src="/static/app.js" defer></script>
