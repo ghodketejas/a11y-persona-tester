@@ -23,7 +23,8 @@ def _connect():
 
 
 def save_scan(result: dict) -> dict:
-    result["id"] = uuid4().hex
+    # Preserve scanner-assigned ids so evidence paths stay associated with the report.
+    result["id"] = result.get("id") or uuid4().hex
     result["created_at"] = datetime.now(timezone.utc).isoformat()
     conn = _connect()
     try:

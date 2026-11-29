@@ -38,6 +38,10 @@ scan_results.db
 scan_results.db-*
 *.sqlite3
 
+# Local scan evidence (screenshots); keep off GitHub
+evidence/
+synth-a11y/evidence/
+
 # Editor / OS
 .idea/
 .vscode/

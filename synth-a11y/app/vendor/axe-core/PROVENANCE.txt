@@ -1,0 +1,14 @@
+axe-core accessibility engine (vendored for offline use)
+
+Package:    axe-core
+Version:    4.14.1
+License:    MPL-2.0 (see LICENSE) + third-party notices (LICENSE-3RD-PARTY.txt)
+Upstream:   https://github.com/dequelabs/axe-core
+npm:        https://www.npmjs.com/package/axe-core
+Fetched:    https://cdn.jsdelivr.net/npm/axe-core@4.14.1/axe.min.js
+            (install-time vendor copy only; runtime never loads a CDN)
+SHA256:     29348999450CDF2849A8E70B7912FC2DA85A849DA39C0D0D5394F51D4A9ED95C
+            (axe.min.js)
+
+Synth A11y embeds this file so Chromium scans work offline without Node.js.
+Do not claim WCAG certification from axe results alone.
