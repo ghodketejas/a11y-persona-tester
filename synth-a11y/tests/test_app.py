@@ -5,21 +5,14 @@ The demo scan uses Playwright Chromium against an offline HTML fixture.
 """
 import json
 import os
-import tempfile
-from pathlib import Path
 from unittest.mock import patch
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-# Isolate persistence before the app imports the database module.
-# Use the OS temp directory so OneDrive/file locks do not break Windows teardowns.
-TEST_DB = Path(tempfile.gettempdir()) / "synth-a11y-pytest-scans.sqlite3"
-os.environ["DATABASE_PATH"] = str(TEST_DB)
-os.environ.pop("GEMINI_API_KEY", None)
-
-from app import database
+# conftest.py already forced GEMINI_API_KEY="" before imports so load_dotenv
+# cannot inject a real developer key (override=False).
 from app.ai_summary import summarize
 from app.main import app
 from app.scanner import DEMO_URL, validate_public_url
@@ -27,16 +20,17 @@ from app.scanner import DEMO_URL, validate_public_url
 client = TestClient(app)
 
 
-def _reset_scans_table():
-    with database._connect() as conn:
-        conn.execute("DELETE FROM scans")
-
-
 @pytest.fixture(autouse=True)
-def _clean_test_database():
-    _reset_scans_table()
+def _isolate_test_runtime(tmp_path, monkeypatch):
+    """Give every test its own DB file and block real Gemini credentials."""
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "scans.sqlite3"))
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     yield
-    _reset_scans_table()
+
+
+def test_gemini_credentials_isolated():
+    """Real developer keys must not be visible to the default test process."""
+    assert os.getenv("GEMINI_API_KEY", "") == ""
 
 
 def test_health():
@@ -162,6 +156,7 @@ def test_ai_disabled_by_default():
 
 
 def test_ai_requested_without_key_keeps_scan():
+    assert os.getenv("GEMINI_API_KEY", "") == ""
     result = client.post(
         "/api/scans",
         json={"url": DEMO_URL, "task_target": "Contact us", "use_ai": True},
