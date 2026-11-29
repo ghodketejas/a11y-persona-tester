@@ -4,7 +4,7 @@
 
 Senior Design project that helps UX and accessibility teams find potential usability barriers early by evaluating websites through synthetic accessibility needs (keyboard, screen-reader compatibility heuristics, low-vision reflow) and turning evidence into actionable reports.
 
-> **Scope:** Version **0.5.0** adds an **opt-in AI planner** to the persona-constrained task runner from 0.4.0. Task runs still operate on offline synthetic fixtures only; the AI can only propose one step at a time, and the same persona policy, **Scope Guard** and independent verifier decide what runs and what the result is. Deterministic planning stays the default. This is not a real screen reader, not WCAG certification, and not a simulation of people with disabilities — it is an accessibility-testing approximation. Generic scans are separate from task runs and only record persona selection as **configuration metadata**.
+> **Scope:** Version **0.6.0** adds **evidence-grounded comparative reporting** on top of the 0.5.0 opt-in AI planner and 0.4.0 persona-constrained task runner. Select stored scans and task runs to produce deduplicated findings, priorities, completion metrics, matched persona/planner comparisons, recommendations and safe exports. Reporting is read-only: it does not start scans, task runs, browsers or model calls. Task runs still use offline synthetic fixtures only. This is not a real screen reader, not WCAG certification, and not a simulation of people with disabilities — it is an accessibility-testing approximation. Generic scans remain separate from task runs.
 
 **Links**
 - Landing page: [ghodketejas.github.io/a11y-persona-tester](https://ghodketejas.github.io/a11y-persona-tester/)
@@ -308,7 +308,7 @@ Automated tests never call a live provider. AI-mode tests use test doubles (`syn
 - The boundary between planner code and the executor is an API boundary inside one Python process, not memory isolation or a sandbox against malicious Python. The untrusted part is the model's output, which is handled purely as data; planner code is reviewed like the rest of the app.
 - Reviewed offline fixtures only. The AI planner does not make external sites safe to automate, and external task runs are still refused.
 - Provider latency counts toward the 20 s run budget, so slow live responses can end a run as `timeout`.
-- Not in 0.5.0: comparison reporting (Checkpoint 7), evaluation (Checkpoint 8) and deployment.
+- Not in 0.6.0: polished dashboard redesign (Checkpoint 8), live research evaluation (Checkpoint 9) and deployment.
 
 ### Planner boundary (audited, applies to both planners)
 
@@ -331,9 +331,54 @@ Automated tests never call a live provider. AI-mode tests use test doubles (`syn
 README.md                 Project overview (this file)
 .gitignore                Ignore rules for local/private files
 docs/                     GitHub Pages landing site
-synth-a11y/               App (FastAPI, Playwright, personas, task runner + Scope Guard, opt-in AI planner, axe vendor, dashboard, tests)
+synth-a11y/               App (FastAPI, Playwright, personas, task runner + Scope Guard, opt-in AI planner, results reporting, axe vendor, dashboard, tests)
 synth-a11y/THIRD_PARTY_NOTICES.txt
 ```
+
+## Results reporting (0.6.0)
+
+Checkpoint 7 turns stored scan reports and task-run records into a reproducible results report (report schema **1.0**, separate from scan schema 2.0 and task-run schema 1.1).
+
+### Workflow
+
+1. Run scans and/or offline task runs as before (deterministic default, optional AI planner).
+2. Open **06 / RESULTS REPORTS** on the dashboard, or call the reporting API.
+3. Select explicit stored scan ids and task-run ids (bounded: 20 scans, 50 runs).
+4. Generate a report, inspect findings/groups/metrics/comparisons, then export JSON, HTML or CSV.
+
+### Endpoints
+
+| Method | Path | Role |
+|---|---|---|
+| `POST` | `/api/reports/generate` | Build a report from a selection (read-only; `persist` optional) |
+| `POST` | `/api/reports` | Same as generate; use `persist: true` to store an immutable snapshot |
+| `GET` | `/api/reports/{id}` | Load a saved snapshot (fails closed if membership is stale) |
+| `POST` | `/api/reports/export` | Export JSON / HTML / CSV for a selection |
+| `GET` | `/api/reports/{id}/export` | Export a saved snapshot |
+
+### Metric definitions
+
+- **Task completion rate** = independently verified `success` / all selected attempted runs. Empty denominator → unavailable (not 0%).
+- Optional **success among evaluable** = success / (success + accessibility_barrier + not_observed), labeled separately; errors and restrictions are not silently dropped from the primary rate.
+- Outcome counts include every terminal status. `policy_denied`, `scope_denied`, `timeout`, `step_limit`, `planner_error`, `cancelled`, `execution_error` and `not_observed` are outcomes, not accessibility violations.
+- Planner provenance cohorts (`deterministic`, `injected_test_double`, `live_provider`) are separate. Test doubles are never labeled as live AI performance.
+
+### Dedup, priority and linkage
+
+- Dedup identity: `kind|engine|rule_id|page_key|target_key`. Title, severity or WCAG tags alone never merge rows. Uncertain targets stay distinct. Legacy and axe engines stay separate.
+- Priority tiers (distinct from severity): **P1** verified task barriers; **P2** serious+WCAG or scans with a **confirmed** evidence-supported barrier association; **P3** serious without WCAG or moderate+WCAG; **P4** other confirmed; **PU** unknown. `possible` associations do not upgrade priority. AI claims never upgrade priority.
+- Issue↔barrier links require compatible page identity plus related semantics; shared evidence can raise a link to `confirmed`, otherwise `possible`, `no_link` or `insufficient_evidence`. Co-occurrence is not causal proof. CP3 demo fixtures and CP5/6 task fixtures typically do not share page identity.
+
+### Exports and import
+
+- JSON includes schema/provenance/selection/findings/groups/priorities/associations/outcomes/metrics/limitations and evidence API references (no filesystem paths, secrets, prompts, raw provider replies or screenshot bytes).
+- HTML is self-contained, escaped, CSP `default-src 'none'` with inline styles only.
+- CSV neutralizes spreadsheet formula injection and quotes multiline cells.
+- **Findings import is deferred** — no required import format is specified for Checkpoint 7; only verified local observations are ranked.
+
+### Offline reproducibility
+
+Reporting aggregates existing stored records and reviewed fixtures. Automated tests cover normalization, dedup/priority/links, metrics/comparisons, export safety, API bounds and an end-to-end offline sample. The deterministic and injected-test-double 21-run matrices from Checkpoint 6 remain the source of expected statuses; live Gemini evaluation stays deferred.
 
 ## Current capabilities
 
@@ -342,9 +387,10 @@ synth-a11y/THIRD_PARTY_NOTICES.txt
 - Optional constrained AI persona **drafts** (review before use)
 - Deterministic persona-constrained task runs on offline fixtures (navigation, synthetic form, information retrieval) with Scope Guard, independent verification, and stored traces
 - Opt-in AI planner for the same task runs (provider-agnostic interface, Gemini adapter, strict one-step protocol, bounded budgets, `planner_error` status, sanitized diagnostics); live model behaviour not yet verified
+- Comparative results reporting over stored scans and task runs (dedup, priority, linkage, metrics, comparisons, recommendations, JSON/HTML/CSV export)
 - Keyboard Tab/Shift+Tab probes and fixture activation checks
 - Narrow-viewport overflow checks (640px and 320px)
-- SQLite scan history + persona library + task-run persistence + JSON download + local evidence
+- SQLite scan history + persona library + task-run + results-report persistence + JSON download + local evidence
 - Optional Gemini summary of issue categories (if `GEMINI_API_KEY` is set)
 
 ## Responsible use

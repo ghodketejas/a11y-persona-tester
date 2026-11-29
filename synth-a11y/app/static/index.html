@@ -11,7 +11,7 @@
   <header class="topbar">
     <div class="container topinner">
       <div class="logo" aria-label="Synth A11y home"><span class="logo-mark" aria-hidden="true">◈</span><span>Synth<span class="logo-accent">A11y</span></span></div>
-      <span class="top-meta"><span class="online-dot"></span> Senior Design Prototype <span class="version">v0.5</span></span>
+      <span class="top-meta"><span class="online-dot"></span> Senior Design Prototype <span class="version">v0.6</span></span>
     </div>
   </header>
   <main id="main" class="container">
@@ -122,6 +122,29 @@
       </div>
     </section>
     <section class="history-section"><div class="section-head"><div><span class="overline">05 / ARCHIVE</span><h2>Recent scans</h2></div><button id="refresh-btn" class="text-button" type="button">Refresh history ↻</button></div><div id="history" class="history-list"><p class="empty-copy">No scans yet. Run the built-in demo to create your first report.</p></div></section>
+    <section class="reports-section" aria-labelledby="cmp-reports-title">
+      <div class="section-head"><div><span class="overline">06 / RESULTS REPORTS</span><h2 id="cmp-reports-title">Comparative results</h2></div><span class="quiet-label">Read-only · stored runs only</span></div>
+      <p class="section-note">Select stored scans and task runs to build an evidence-grounded report: deduplicated findings, priorities, completion metrics and matched persona/planner comparisons. This does not start new scans, task runs or model calls. Findings import is deferred.</p>
+      <div class="form-grid report-pickers">
+        <fieldset class="report-fieldset">
+          <legend id="report-scan-legend">Stored scans</legend>
+          <div id="report-scan-options" class="report-options" role="group" aria-labelledby="report-scan-legend"><p class="empty-copy">No scans available.</p></div>
+        </fieldset>
+        <fieldset class="report-fieldset">
+          <legend id="report-run-legend">Stored task runs</legend>
+          <div id="report-run-options" class="report-options" role="group" aria-labelledby="report-run-legend"><p class="empty-copy">No task runs available.</p></div>
+        </fieldset>
+      </div>
+      <div class="form-footer report-actions">
+        <button class="secondary-button" id="report-refresh-sources" type="button">Refresh sources</button>
+        <button class="primary-button" id="report-generate-btn" type="button"><span>Generate report</span><span class="button-arrow" aria-hidden="true">↗</span></button>
+        <button class="secondary-button" id="report-export-json" type="button" disabled>Export JSON</button>
+        <button class="secondary-button" id="report-export-html" type="button" disabled>Export HTML</button>
+        <button class="secondary-button" id="report-export-csv" type="button" disabled>Export CSV</button>
+      </div>
+      <div id="report-status" class="status" role="status" aria-live="polite"></div>
+      <div id="report-view" class="report-view" tabindex="-1" aria-label="Generated results report"></div>
+    </section>
   </main>
   <footer><div class="container footer-inner"><span>© 2026 Synth A11y · Senior Design MVP</span><span>AI-Driven Synthetic User Testing Platform</span></div></footer>
   <script src="/static/app.js" defer></script>

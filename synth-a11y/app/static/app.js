@@ -523,6 +523,224 @@
       }
     });
   }
+  // Checkpoint 7: comparative results reporting (read-only).
+  let lastReportSelection = {scan_ids: [], task_run_ids: []};
+  function setReportStatus(message, error=false) {
+    const el = byId('report-status');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.toggle('error', error);
+  }
+  function selectedReportIds(containerId) {
+    return Array.from(document.querySelectorAll(`#${containerId} input[type="checkbox"]:checked`))
+      .map(el => el.value)
+      .filter(Boolean);
+  }
+  function clearChildren(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+  function appendText(el, tag, text, className) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    node.textContent = text;
+    el.appendChild(node);
+    return node;
+  }
+  function renderReportOptions(containerId, items, emptyText, labelFor) {
+    const el = byId(containerId);
+    if (!el) return;
+    clearChildren(el);
+    if (!items.length) {
+      appendText(el, 'p', emptyText, 'empty-copy');
+      return;
+    }
+    items.forEach((item, index) => {
+      const label = document.createElement('label');
+      label.className = 'report-option';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = item.id;
+      input.id = `${containerId}-${index}`;
+      const span = document.createElement('span');
+      span.textContent = labelFor(item);
+      label.appendChild(input);
+      label.appendChild(span);
+      el.appendChild(label);
+    });
+  }
+  async function refreshReportSources() {
+    try {
+      const [scans, runsPayload] = await Promise.all([
+        jsonFetch('/api/scans'),
+        jsonFetch('/api/task-runs?limit=50'),
+      ]);
+      const runs = runsPayload.runs || [];
+      renderReportOptions('report-scan-options', (scans || []).map(s => ({
+        id: s.id,
+        label: `${s.url} · ${s.issue_count} row(s) · ${new Date(s.created_at).toLocaleString()}`,
+      })), 'No scans available.', item => item.label);
+      renderReportOptions('report-run-options', runs.map(r => ({
+        id: r.run_id,
+        label: `${r.task_title} · ${r.persona_id} · ${r.planner_mode} · ${r.status}`,
+      })), 'No task runs available.', item => item.label);
+      setReportStatus('Sources refreshed.');
+    } catch (err) {
+      setReportStatus('Could not refresh report sources: ' + err.message, true);
+    }
+  }
+  function renderGeneratedReport(report) {
+    const view = byId('report-view');
+    if (!view) return;
+    clearChildren(view);
+    const panel = document.createElement('article');
+    panel.className = 'report-panel';
+    appendText(panel, 'h3', 'Results report');
+    appendText(
+      panel,
+      'p',
+      `Schema ${report.schema_version} · app ${report.app_version} · `
+        + `${(report.selection && report.selection.loaded_scan_ids || []).length} scan(s), `
+        + `${(report.selection && report.selection.loaded_task_run_ids || []).length} task run(s)`,
+      'task-desc'
+    );
+    const completion = (report.metrics && report.metrics.completion) || {};
+    const grid = document.createElement('div');
+    grid.className = 'report-summary-grid';
+    const metricBits = [
+      ['Source findings', String(report.source_finding_count ?? 0)],
+      ['Deduped groups', String(report.deduplicated_group_count ?? 0)],
+      ['Completion', completion.available
+        ? `${completion.numerator}/${completion.denominator}`
+        : 'not available'],
+    ];
+    metricBits.forEach(([label, value]) => {
+      const box = document.createElement('div');
+      box.className = 'metric';
+      appendText(box, 'span', label, 'metric-label');
+      appendText(box, 'span', value, 'metric-num');
+      grid.appendChild(box);
+    });
+    panel.appendChild(grid);
+
+    appendText(panel, 'h4', 'Finding groups');
+    const table = document.createElement('table');
+    table.className = 'report-table';
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    ['Priority', 'Engine', 'Rule', 'Members', 'Title'].forEach(text => {
+      appendText(headRow, 'th', text);
+    });
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = document.createElement('tbody');
+    const priorityMap = {};
+    (report.priorities || []).forEach(item => { priorityMap[item.group_id] = item; });
+    (report.finding_groups || []).forEach(group => {
+      const row = document.createElement('tr');
+      const p = priorityMap[group.group_id] || {};
+      [p.priority || '—', group.engine, group.rule_id, String(group.member_count), group.representative_title]
+        .forEach(text => appendText(row, 'td', text || ''));
+      tbody.appendChild(row);
+      if (p.explanation) {
+        const explain = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 5;
+        cell.className = 'task-desc';
+        cell.textContent = p.explanation;
+        explain.appendChild(cell);
+        tbody.appendChild(explain);
+      }
+    });
+    table.appendChild(tbody);
+    panel.appendChild(table);
+
+    appendText(panel, 'h4', 'Associations');
+    const assocList = document.createElement('ul');
+    assocList.className = 'task-list';
+    (report.associations || []).slice(0, 20).forEach(item => {
+      appendText(
+        assocList,
+        'li',
+        `${item.status}: ${item.rationale}`
+      );
+    });
+    panel.appendChild(assocList);
+
+    appendText(panel, 'h4', 'Recommendations');
+    const recList = document.createElement('ul');
+    recList.className = 'task-list';
+    (report.recommendations || []).slice(0, 20).forEach(item => {
+      appendText(recList, 'li', `${item.title}: ${item.guidance}`);
+    });
+    panel.appendChild(recList);
+
+    appendText(panel, 'p', report.import_policy || '', 'task-desc');
+    view.appendChild(panel);
+  }
+  async function generateReport(persist=false) {
+    const scan_ids = selectedReportIds('report-scan-options');
+    const task_run_ids = selectedReportIds('report-run-options');
+    lastReportSelection = {scan_ids, task_run_ids};
+    if (!scan_ids.length && !task_run_ids.length) {
+      setReportStatus('Select at least one stored scan or task run.', true);
+      return null;
+    }
+    setReportStatus('Generating report from stored records…');
+    const report = await jsonFetch('/api/reports/generate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({scan_ids, task_run_ids, persist}),
+    });
+    renderGeneratedReport(report);
+    setReportStatus(
+      `Report ready: ${report.deduplicated_group_count} group(s), `
+      + `${report.source_finding_count} source finding(s).`
+    );
+    byId('report-export-json').disabled = false;
+    byId('report-export-html').disabled = false;
+    byId('report-export-csv').disabled = false;
+    byId('report-view').focus();
+    return report;
+  }
+  async function exportReport(format) {
+    try {
+      const response = await fetch('/api/reports/export', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({...lastReportSelection, format, persist: false}),
+      });
+      if (!response.ok) {
+        let detail = `Export failed: HTTP ${response.status}`;
+        try {
+          const data = await response.json();
+          detail = formatErrorDetail(data.detail) || detail;
+        } catch (_) {}
+        throw new Error(detail);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `synth-a11y-report.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setReportStatus(`Exported ${format.toUpperCase()} report.`);
+    } catch (err) {
+      setReportStatus(err.message, true);
+    }
+  }
+  if (byId('report-generate-btn')) {
+    byId('report-refresh-sources').addEventListener('click', refreshReportSources);
+    byId('report-generate-btn').addEventListener('click', async () => {
+      try { await generateReport(false); }
+      catch (err) { setReportStatus(err.message, true); }
+    });
+    byId('report-export-json').addEventListener('click', () => exportReport('json'));
+    byId('report-export-html').addEventListener('click', () => exportReport('html'));
+    byId('report-export-csv').addEventListener('click', () => exportReport('csv'));
+    refreshReportSources();
+  }
+
   loadTaskCatalog();
   refreshTaskHistory();
   refreshLibrary();
