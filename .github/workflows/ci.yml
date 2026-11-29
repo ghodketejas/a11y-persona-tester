@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Synth A11y tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: synth-a11y
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: synth-a11y/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Dependency compatibility check
+        run: python -m pip check
+
+      - name: Install Playwright Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run automated tests
+        env:
+          DATABASE_PATH: ${{ runner.temp }}/synth-a11y-ci-scans.sqlite3
+          # Ensure Gemini is never required in CI.
+          GEMINI_API_KEY: ""
+        run: python -m pytest -q
