@@ -17,9 +17,11 @@ Senior Design project that helps UX and accessibility teams find potential usabi
 
 ## Quick start (local app)
 
-The scanner uses FastAPI + Playwright and must run on your machine (GitHub Pages only hosts the static landing page).
+The scanner uses FastAPI + Playwright and must run on your machine. The GitHub Pages site is only a static landing page — it is not the running application.
 
-Requires **Python 3.11+**.
+Requires **Python 3.11+** (verified on 3.12 / 3.13).
+
+### Windows (PowerShell)
 
 ```powershell
 cd synth-a11y
@@ -30,9 +32,53 @@ python -m playwright install chromium
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Open **http://127.0.0.1:8000** and try `demo://inaccessible`.
+If script activation is blocked, call the venv Python directly:
 
-Optional AI summary: set `GEMINI_API_KEY` in the environment before starting the server.
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Or double-click `synth-a11y/RUN_WINDOWS.bat`.
+
+### macOS / Linux
+
+```bash
+cd synth-a11y
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m playwright install chromium
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Open **http://127.0.0.1:8000** and run the built-in demo with URL `demo://inaccessible` (target label `Contact us`).
+
+### Automated tests
+
+```powershell
+cd synth-a11y
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+### Optional Gemini summary
+
+1. Copy `synth-a11y/.env.example` to `synth-a11y/.env`.
+2. Set `GEMINI_API_KEY` in that file (never commit `.env`).
+3. Restart the server. The app loads `.env` on startup and does **not** override variables already set in your shell.
+
+Without a key, scans still work; requesting AI returns `ai_status: not_configured`.
+
+### Troubleshooting
+
+| Problem | What to try |
+|---|---|
+| `Chromium is not installed` | `python -m playwright install chromium` |
+| PowerShell blocks `Activate.ps1` | Use `.\.venv\Scripts\python.exe ...` or `RUN_WINDOWS.bat` |
+| Port 8000 in use | Stop the other process or choose another `--port` |
+| Private / localhost URL rejected | Expected — only public http(s) URLs or `demo://inaccessible` |
+| AI summary unavailable | Confirm `.env` exists under `synth-a11y/` and restart the server |
 
 ## What’s in this repo
 
