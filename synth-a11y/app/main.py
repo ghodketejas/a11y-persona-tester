@@ -1,11 +1,12 @@
 """Synth A11y local FastAPI backend and HTML dashboard."""
+import asyncio
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from .ai_summary import summarize
 from .database import get_scan, list_scans, save_scan
@@ -30,8 +31,18 @@ from .personas.schema import (
 from .scanner import APP_VERSION, ScanError, retention_policy, scan_site
 from .scanner.evidence import is_safe_id, safe_evidence_path
 from .scanner.fixtures import list_fixture_urls
+from .tasks import storage as task_storage
+from .tasks.api_views import (
+    evidence_file_for_run,
+    task_catalog_payload,
+    task_run_detail_payload,
+)
+from .tasks.models import TaskRunRequest
+from .tasks.runner import TaskRunRefused, run_task
 
 ROOT = Path(__file__).parent
+MAX_TASK_RUN_BODY_BYTES = 1024
+_task_run_lock = asyncio.Lock()
 APP_DIR = ROOT.parent
 # Load optional local secrets from synth-a11y/.env without overriding real env vars.
 load_dotenv(APP_DIR / ".env", override=False)
@@ -75,9 +86,14 @@ def health():
         "persona_policy": {
             "schema_version": "1.0",
             "enforcement": (
-                "Checkpoint 4 validates profiles and evaluates proposed actions "
-                "programmatically. Generic scans are not persona-constrained task runs."
+                "Persona policy is enforced on every action of a deterministic task "
+                "run (Checkpoint 5). Generic scans are not persona-constrained task runs."
             ),
+        },
+        "task_runner": {
+            "mode": "offline_fixture",
+            "external_runs": "refused",
+            "schema_version": "1.0",
         },
     }
 
@@ -150,14 +166,7 @@ def policy_evaluate(req: PolicyEvaluateRequest):
     profile = get_persona(req.persona_id)
     if profile is None:
         raise HTTPException(status_code=404, detail="Persona not found")
-    proposal = ProposedAction(
-        action=req.action,
-        key=req.key,
-        text=req.text,
-        viewport_width=req.viewport_width,
-        zoom_percent=req.zoom_percent,
-        scroll_delta_y=req.scroll_delta_y,
-    )
+    proposal = ProposedAction(action=req.action, **req.explicit_parameters())
     decision = evaluate_action(profile, proposal)
     return decision.model_dump(mode="json")
 
@@ -225,3 +234,84 @@ async def create_scan(req: ScanRequest):
     if req.use_ai:
         result["ai_summary"], result["ai_status"] = await summarize(result)
     return save_scan(result)
+
+
+# --- Checkpoint 5: deterministic offline task runs --------------------------------
+
+
+async def _read_task_run_request(request: Request) -> TaskRunRequest:
+    """Bounded body read + strict validation. Only identifiers are accepted."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_TASK_RUN_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Request body too large")
+    raw = await request.body()
+    if len(raw) > MAX_TASK_RUN_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Request body too large")
+    try:
+        return TaskRunRequest.model_validate_json(raw)
+    except ValidationError as exc:
+        problems = [
+            {"field": ".".join(str(p) for p in err["loc"]), "message": err["msg"]}
+            for err in exc.errors(include_url=False, include_input=False, include_context=False)
+        ]
+        raise HTTPException(status_code=422, detail=problems) from exc
+
+
+@app.get("/api/tasks")
+def task_catalog():
+    """Reviewed task catalog (offline fixtures only). Read-only."""
+    return task_catalog_payload()
+
+
+@app.post("/api/task-runs")
+async def create_task_run(request: Request):
+    """Run a catalog task as an active persona. Body: task_id + persona_id only."""
+    req = await _read_task_run_request(request)
+    if _task_run_lock.locked():
+        raise HTTPException(status_code=429, detail="A task run is already in progress")
+    async with _task_run_lock:
+        try:
+            record = await run_task(req.task_id, req.persona_id, persist=task_storage.save_task_run)
+        except TaskRunRefused as exc:
+            raise HTTPException(
+                status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}
+            ) from exc
+    return task_run_detail_payload(record)
+
+
+@app.get("/api/task-runs")
+def task_runs(limit: int = Query(default=20, ge=1, le=50)):
+    return {"runs": [record.to_summary() for record in task_storage.list_task_runs(limit)]}
+
+
+@app.get("/api/task-runs/{run_id}")
+def task_run_detail(run_id: str):
+    if not is_safe_id(run_id):
+        raise HTTPException(status_code=400, detail="Invalid run id")
+    record = task_storage.load_task_run(run_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Task run not found")
+    return task_run_detail_payload(record)
+
+
+@app.get("/api/task-runs/{run_id}/evidence/{evidence_id}")
+def task_run_evidence(run_id: str, evidence_id: str):
+    """Serve a screenshot only if this run's persona AND scope permitted it."""
+    if not is_safe_id(run_id) or not is_safe_id(evidence_id):
+        raise HTTPException(status_code=400, detail="Invalid evidence identifiers")
+    record = task_storage.load_task_run(run_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Task run not found")
+    try:
+        path = evidence_file_for_run(record, evidence_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="Evidence not found for this run") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return FileResponse(
+        path,
+        media_type="image/png",
+        filename=f"{evidence_id}.png",
+        content_disposition_type="inline",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )

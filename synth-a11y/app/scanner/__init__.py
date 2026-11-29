@@ -8,7 +8,14 @@ from __future__ import annotations
 from playwright.async_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeout
 
 from ..engines import run_axe_audit, run_legacy_audit
-from .browser import ScanError, launch_browser, open_target_page, playwright_to_scan_error, validate_public_url
+from .browser import (
+    ScanError,
+    launch_browser,
+    open_target_page,
+    playwright_to_scan_error,
+    validate_public_url,
+    validate_public_url_async,
+)
 from .evidence import capture_evidence, new_run_id, retention_policy
 from .fixtures import DEMO_ACCESSIBLE, DEMO_INACCESSIBLE, DEMO_URL, is_fixture_url, list_fixture_urls
 from .keyboard import keyboard_probe
@@ -37,7 +44,7 @@ async def scan_site(url: str, task_target: str = "") -> dict:
     url = url.strip()
     if not is_fixture_url(url):
         try:
-            validate_public_url(url)
+            await validate_public_url_async(url)
         except ValueError as exc:
             raise ScanError(str(exc)) from exc
 

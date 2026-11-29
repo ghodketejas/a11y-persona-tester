@@ -158,8 +158,9 @@ def selection_metadata(profiles: list[PersonaProfile]) -> dict | None:
         "governs_execution": False,
         "note": (
             "Persona selection is recorded as configuration metadata only. "
-            "The v0.3.0 generic scan is not a persona-constrained task run. "
-            "Checkpoint 5+ must invoke the policy evaluator on every action."
+            "A generic scan is not a persona-constrained task run. "
+            "Checkpoint 5 deterministic task runs (POST /api/task-runs) invoke the policy "
+            "evaluator on every action."
         ),
     }
 

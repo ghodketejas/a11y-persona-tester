@@ -314,7 +314,7 @@ def test_scan_with_selection_is_metadata_only():
     )
     assert response.status_code == 200
     result = response.json()
-    assert result["app_version"] == "0.3.0"
+    assert result["app_version"] == "0.4.0"
     assert result["schema_version"] == "2.0"
     assert result["persona_selection"]["governs_execution"] is False
     assert result["persona_selection"]["selected_persona_ids"] == ["keyboard"]
@@ -653,7 +653,7 @@ def test_legacy_report_fields_still_present_without_selection():
     ):
         assert key in result
     assert result["persona_selection"] is None
-    assert result["app_version"] == "0.3.0"
+    assert result["app_version"] == "0.4.0"
     assert result["schema_version"] == "2.0"
 
 

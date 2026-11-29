@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Maple Library - Request a card</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 1rem; }
+    input, button { font: inherit; padding: .3rem; }
+    :focus { outline: 3px solid #1a56db; }
+  </style>
+</head>
+<body>
+  <main id="main">
+    <h1>Request a library card</h1>
+    <!-- Local-only form: no action attribute, submit is handled in-page. -->
+    <form id="request-form" novalidate>
+      <p><label for="full-name">Full name</label> <input id="full-name" name="full-name" type="text" autocomplete="off"></p>
+      <p><label for="email">Email</label> <input id="email" name="email" type="email" autocomplete="off"></p>
+      <button type="submit" id="send-request">Send request</button>
+    </form>
+    <p id="form-status" role="status" data-state="idle">Not submitted.</p>
+  </main>
+  <script>
+    document.getElementById('request-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var status = document.getElementById('form-status');
+      status.dataset.state = 'confirmed';
+      status.textContent = 'Request recorded locally. Nothing was sent.';
+    });
+  </script>
+</body>
+</html>

@@ -11,6 +11,7 @@ from .schema import (
     ACTION_PARAM_ALLOWLIST,
     DOM_SHORTCUT_ACTIONS,
     POINTER_ACTIONS,
+    SEMANTIC_OBSERVATIONS,
     VISUAL_OBSERVATIONS,
     ActionType,
     AllowedKey,
@@ -42,6 +43,7 @@ REASON_DRAFT_NOT_ACCEPTED = "DENIED_DRAFT_NOT_ACCEPTED"
 REASON_NOT_USABLE = "DENIED_PROFILE_NOT_USABLE"
 REASON_KEY_REQUIRED = "DENIED_KEY_REQUIRED"
 REASON_CAPABILITY_ESCALATION = "DENIED_CAPABILITY_ESCALATION"
+REASON_SEMANTIC_FORBIDDEN = "DENIED_SEMANTIC_OBSERVATION_FORBIDDEN"
 
 
 def _deny(
@@ -97,18 +99,15 @@ def evaluate_action(
             "Persona references an unsupported base profile",
         )
 
-    # Defense in depth: stored/custom profiles must never exceed their base.
-    if persona.provenance != Provenance.BUILT_IN:
-        base = get_builtin(persona.base_profile_id.value)
-        if base is None or not capabilities_are_subset(
-            persona.capabilities, base.capabilities
-        ):
-            return _deny(
-                persona,
-                proposal.action,
-                REASON_CAPABILITY_ESCALATION,
-                "Persona capabilities escalate beyond the supported base profile",
-            )
+    # Defense in depth: stored/custom profiles must never exceed their base and
+    # a built-in must still carry exactly its reviewed capabilities.
+    if not _capabilities_match_reviewed_base(persona):
+        return _deny(
+            persona,
+            proposal.action,
+            REASON_CAPABILITY_ESCALATION,
+            "Persona capabilities escalate beyond the supported base profile",
+        )
 
     try:
         action = ActionType(proposal.action)
@@ -153,6 +152,14 @@ def evaluate_action(
             "Visual-only observation is forbidden for this persona",
         )
 
+    if action in SEMANTIC_OBSERVATIONS and not caps.semantic_observation:
+        return _deny(
+            persona,
+            action,
+            REASON_SEMANTIC_FORBIDDEN,
+            "Semantic observation is forbidden for this persona",
+        )
+
     if action == ActionType.KEY_PRESS:
         return _evaluate_key_press(persona, proposal)
     if action == ActionType.TEXT_ENTRY:
@@ -180,19 +187,16 @@ _RAW_KNOWN_PARAMS = frozenset(
 
 
 def _present_params(proposal: ProposedAction) -> set[str]:
-    """Return parameter names that are set to a non-default value."""
-    present: set[str] = set()
-    if proposal.key is not None:
-        present.add("key")
-    if proposal.text != "":
-        present.add("text")
-    if proposal.viewport_width is not None:
-        present.add("viewport_width")
-    if proposal.zoom_percent is not None:
-        present.add("zoom_percent")
-    if proposal.scroll_delta_y != 0:
-        present.add("scroll_delta_y")
-    return present
+    """Return parameter names the proposal explicitly supplied (non-null).
+
+    A parameter equal to its default value still counts when it was passed, so
+    ``scroll_delta_y=0`` on ``key_press`` is an irrelevant parameter.
+    """
+    return {
+        name
+        for name in proposal.model_fields_set & _RAW_KNOWN_PARAMS
+        if getattr(proposal, name) is not None
+    }
 
 
 def _irrelevant_params_for_action(
@@ -351,6 +355,17 @@ def _is_strict_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _capabilities_match_reviewed_base(persona: PersonaProfile) -> bool:
+    """Built-ins must equal their reviewed capabilities; others must narrow."""
+    base = get_builtin(persona.base_profile_id.value)
+    if base is None:
+        return False
+    if persona.provenance == Provenance.BUILT_IN:
+        reviewed = BUILTIN_PROFILES.get(persona.id)
+        return reviewed is not None and persona.capabilities == reviewed.capabilities
+    return capabilities_are_subset(persona.capabilities, base.capabilities)
+
+
 def capabilities_are_subset(candidate: CapabilitySet, base: CapabilitySet) -> bool:
     """True when candidate only narrows (never escalates) base capabilities."""
     if not candidate.allowed_actions.issubset(base.allowed_actions):
@@ -497,6 +512,8 @@ def validate_profile_invariants(profile: PersonaProfile) -> None:
     if profile.provenance == Provenance.BUILT_IN:
         if profile.id not in BUILTIN_PROFILES:
             raise ValueError("Unknown built-in persona id")
+        if not _capabilities_match_reviewed_base(profile):
+            raise ValueError("Built-in capabilities differ from the reviewed profile")
         return
     if not capabilities_are_subset(profile.capabilities, base.capabilities):
         raise ValueError(
@@ -576,15 +593,16 @@ def evaluate_raw(
             REASON_KEY_NOT_ALLOWED,
             "Unknown key is denied (fail closed)",
         )
+    # Pass only what the caller supplied so defaults are never "present".
+    supplied = {
+        name: value
+        for name, value in params.items()
+        if name != "key" and value is not None
+    }
+    if key is not None:
+        supplied["key"] = key
     try:
-        proposal = ProposedAction(
-            action=action,
-            key=key,
-            text=params["text"] if "text" in params else "",
-            viewport_width=params.get("viewport_width"),
-            zoom_percent=params.get("zoom_percent"),
-            scroll_delta_y=params["scroll_delta_y"] if "scroll_delta_y" in params else 0,
-        )
+        proposal = ProposedAction(action=action, **supplied)
     except Exception as exc:  # noqa: BLE001 — convert validation to deny
         return _deny(
             persona,

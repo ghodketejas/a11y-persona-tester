@@ -111,6 +111,13 @@ DOM_SHORTCUT_ACTIONS = frozenset({ActionType.DOM_FOCUS, ActionType.DOM_CLICK})
 VISUAL_OBSERVATIONS = frozenset(
     {ActionType.OBSERVE_VISUAL_LAYOUT, ActionType.OBSERVE_SCREENSHOT}
 )
+SEMANTIC_OBSERVATIONS = frozenset(
+    {
+        ActionType.OBSERVE_SEMANTIC,
+        ActionType.OBSERVE_ARIA_SNAPSHOT,
+        ActionType.OBSERVE_FOCUS_STATE,
+    }
+)
 
 # Non-default parameters permitted for each action (shared by policy + API).
 ACTION_PARAM_ALLOWLIST: dict[ActionType, frozenset[str]] = {
@@ -128,6 +135,11 @@ ACTION_PARAM_ALLOWLIST: dict[ActionType, frozenset[str]] = {
     ActionType.OBSERVE_VISUAL_LAYOUT: frozenset(),
     ActionType.OBSERVE_SCREENSHOT: frozenset(),
 }
+
+
+_PARAMETER_FIELDS = frozenset(
+    {"key", "text", "viewport_width", "zoom_percent", "scroll_delta_y"}
+)
 
 
 class CapabilitySet(BaseModel):
@@ -191,16 +203,14 @@ class CapabilitySet(BaseModel):
             raise ValueError(
                 "visual observation actions require visual_only_observation=True"
             )
-        if self.semantic_observation and not (
-            {
-                ActionType.OBSERVE_SEMANTIC,
-                ActionType.OBSERVE_ARIA_SNAPSHOT,
-                ActionType.OBSERVE_FOCUS_STATE,
-            }
-            & self.allowed_actions
-        ):
+        has_semantic_action = bool(SEMANTIC_OBSERVATIONS & self.allowed_actions)
+        if self.semantic_observation and not has_semantic_action:
             raise ValueError(
                 "semantic_observation requires at least one semantic observation"
+            )
+        if not self.semantic_observation and has_semantic_action:
+            raise ValueError(
+                "semantic observation actions require semantic_observation=True"
             )
         return self
 
@@ -284,9 +294,13 @@ class ProposedAction(BaseModel):
     """Typed proposal evaluated by the centralized policy module.
 
     Strict mode rejects implicit coercions (e.g. \"320\" → int, True → int).
+    Frozen so a validated proposal cannot be mutated before it is evaluated.
+    Parameters that were explicitly supplied (``model_fields_set``) count as
+    present even when they equal a default value, so irrelevant defaults such
+    as ``scroll_delta_y=0`` on ``key_press`` are rejected.
     """
 
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
     action: ActionType
     key: AllowedKey | None = None
@@ -376,19 +390,17 @@ class PolicyEvaluateRequest(BaseModel):
     ] = None
     scroll_delta_y: Annotated[StrictInt, Field(ge=-2000, le=2000)] = 0
 
+    def explicit_parameters(self) -> dict[str, Any]:
+        """Parameters the client explicitly supplied (non-null), by name."""
+        return {
+            name: getattr(self, name)
+            for name in self.model_fields_set
+            if name in _PARAMETER_FIELDS and getattr(self, name) is not None
+        }
+
     @model_validator(mode="after")
     def _reject_irrelevant_parameters(self) -> PolicyEvaluateRequest:
-        present: set[str] = set()
-        if self.key is not None:
-            present.add("key")
-        if self.text != "":
-            present.add("text")
-        if self.viewport_width is not None:
-            present.add("viewport_width")
-        if self.zoom_percent is not None:
-            present.add("zoom_percent")
-        if self.scroll_delta_y != 0:
-            present.add("scroll_delta_y")
+        present = set(self.explicit_parameters())
         allowed = ACTION_PARAM_ALLOWLIST.get(self.action, frozenset())
         irrelevant = sorted(present - allowed)
         if irrelevant:

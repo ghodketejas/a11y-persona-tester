@@ -10,3 +10,26 @@
 .history-list{border:1px solid var(--line);background:white;border-radius:12px;overflow:hidden}.history-row{width:100%;display:flex;align-items:center;gap:12px;justify-content:space-between;padding:17px 22px;background:white;border:0;border-bottom:1px solid var(--line);text-align:left;cursor:pointer;color:var(--ink);font-size:13px}.history-row:last-child{border:0}.history-row:hover{background:#f4f9f4}.history-row .history-info{display:flex;flex-direction:column;gap:5px;min-width:0}.history-row .history-url{overflow-wrap:anywhere;font-weight:700}.history-row .history-date{color:#809088;font-size:11px}.history-count{color:#5d6d62;font-size:11px;white-space:nowrap}.empty-copy{color:#7b8b80;font-size:13px;margin:17px}.incomplete-block{margin-top:18px;padding-top:12px;border-top:1px dashed var(--line)}.evidence-fig{margin:10px 0;padding:0}.evidence-fig img{display:block;max-width:100%;border:1px solid var(--line);border-radius:8px;background:#f3f6f3}footer{border-top:1px solid var(--line);background:white;margin-top:48px}.footer-inner{display:flex;justify-content:space-between;gap:20px;padding:24px 0;font-size:11px;color:#809088}
 @media(max-width:840px){.form-grid,.input-notes,.reports-grid,.persona-tools{grid-template-columns:1fr}.persona-grid,.persona-library{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}.hero{padding:49px 0 43px}.form-footer{align-items:stretch;flex-direction:column}.primary-button{justify-content:center}.quiet-label{display:none}}
 @media(max-width:520px){.container{width:min(100% - 28px,1120px)}.scan-card,.report-panel{padding:18px}.hero h1{letter-spacing:-1.5px}.top-meta{font-size:10px}.version{display:none}.section-head{align-items:start}.section-head h2{font-size:21px}.footer-inner{flex-direction:column;gap:8px}.metrics{gap:8px}.metric{padding:13px}}
+
+/* Checkpoint 5: deterministic task runs. Status is always conveyed by text, not color alone. */
+.tasks-section{margin-bottom:57px}
+.task-scope{margin-top:16px;padding:14px 16px;border:1px dashed var(--line);border-radius:10px;background:#fbfcfa;font-size:12px;line-height:1.55}
+.task-scope .kv,.task-panel .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 18px;margin:10px 0}
+.kv>div{min-width:0}.kv dt{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}.kv dd{margin:2px 0 0;overflow-wrap:anywhere}
+.task-result{margin:20px 0 28px}.task-result:focus{outline:3px solid #85c4a1;outline-offset:4px}
+.task-panel{padding:22px}.task-panel h4{margin:18px 0 6px;font-size:14px}
+.task-pill{display:inline-block;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:750;border:1px solid currentColor;background:#fff}
+.task-pill.status-success{color:var(--green);background:var(--green-soft)}
+.task-pill.status-accessibility_barrier{color:var(--serious)}
+.task-pill.status-not_observed,.task-pill.status-step_limit,.task-pill.status-timeout{color:var(--moderate)}
+.task-pill.status-policy_denied,.task-pill.status-scope_denied{color:var(--minor)}
+.task-pill.status-execution_error,.task-pill.status-cancelled{color:#555}
+.task-list{margin:6px 0 10px;padding-left:20px;font-size:13px}
+.trace-details summary{cursor:pointer;font-weight:700;font-size:13px;margin:12px 0 8px}
+.trace-list{margin:0;padding-left:26px;font-size:12px;line-height:1.5}
+.trace-event{margin:0 0 8px;padding:6px 10px;border-left:3px solid var(--line);overflow-wrap:anywhere}
+.trace-event.trace-blocked{border-left-color:var(--serious);background:#fdf6f4}
+.trace-decisions,.trace-obs{color:var(--muted);font-size:11px;margin-top:2px}
+.trace-event code{font-size:11px}
+.task-history-head{margin-top:8px}.task-history-head h3{margin:0;font-size:16px}
+@media (max-width:640px){.task-panel{padding:14px}.task-scope .kv,.task-panel .kv{grid-template-columns:1fr}.trace-list{padding-left:20px}}

@@ -18,7 +18,7 @@ def evidence_root() -> Path:
 
 
 def is_safe_id(value: str) -> bool:
-    return bool(_SAFE_ID.match(value or ""))
+    return bool(_SAFE_ID.fullmatch(value or ""))
 
 
 def _assert_under_storage(path: Path, storage: Path, expected_parts: tuple[str, ...]) -> Path:
@@ -40,7 +40,7 @@ def _assert_under_storage(path: Path, storage: Path, expected_parts: tuple[str, 
 
 
 def ensure_run_dir(run_id: str) -> Path:
-    if not _SAFE_ID.match(run_id):
+    if not _SAFE_ID.fullmatch(run_id):
         raise ValueError("Invalid evidence run id")
     storage = evidence_root()
     path = storage / run_id
@@ -50,7 +50,7 @@ def ensure_run_dir(run_id: str) -> Path:
 
 def safe_evidence_path(run_id: str, evidence_id: str) -> Path:
     """Resolve a path under the evidence root; reject traversal and symlink escapes."""
-    if not _SAFE_ID.match(run_id) or not _SAFE_ID.match(evidence_id):
+    if not _SAFE_ID.fullmatch(run_id) or not _SAFE_ID.fullmatch(evidence_id):
         raise ValueError("Invalid evidence identifiers")
     storage = evidence_root()
     candidate = storage / run_id / f"{evidence_id}.png"
@@ -61,7 +61,7 @@ def safe_evidence_path(run_id: str, evidence_id: str) -> Path:
 
 
 async def _shot(page: Page, run_dir: Path, evidence_id: str, full_page: bool = False) -> dict | None:
-    if not _SAFE_ID.match(evidence_id):
+    if not _SAFE_ID.fullmatch(evidence_id):
         return None
     # Write under the already-validated run directory; re-check after write target resolve.
     storage = evidence_root()
