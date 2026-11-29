@@ -34,10 +34,11 @@ from .scanner.fixtures import list_fixture_urls
 from .tasks import storage as task_storage
 from .tasks.api_views import (
     evidence_file_for_run,
+    planner_modes_payload,
     task_catalog_payload,
     task_run_detail_payload,
 )
-from .tasks.models import TaskRunRequest
+from .tasks.models import TASK_RUN_SCHEMA_VERSION, TaskRunRequest
 from .tasks.runner import TaskRunRefused, run_task
 
 ROOT = Path(__file__).parent
@@ -86,14 +87,16 @@ def health():
         "persona_policy": {
             "schema_version": "1.0",
             "enforcement": (
-                "Persona policy is enforced on every action of a deterministic task "
-                "run (Checkpoint 5). Generic scans are not persona-constrained task runs."
+                "Persona policy and the Scope Guard are enforced on every action of a task run, "
+                "whether the deterministic or the opt-in AI planner proposed it. Generic scans are "
+                "not persona-constrained task runs."
             ),
         },
         "task_runner": {
             "mode": "offline_fixture",
             "external_runs": "refused",
-            "schema_version": "1.0",
+            "schema_version": TASK_RUN_SCHEMA_VERSION,
+            "planner_modes": planner_modes_payload(),
         },
     }
 
@@ -265,13 +268,19 @@ def task_catalog():
 
 @app.post("/api/task-runs")
 async def create_task_run(request: Request):
-    """Run a catalog task as an active persona. Body: task_id + persona_id only."""
+    """Run a catalog task as an active persona.
+
+    Body: ``task_id``, ``persona_id`` and optional ``planner_mode`` ("deterministic" by
+    default, or "ai" as an explicit opt-in). Nothing else is accepted.
+    """
     req = await _read_task_run_request(request)
     if _task_run_lock.locked():
         raise HTTPException(status_code=429, detail="A task run is already in progress")
     async with _task_run_lock:
         try:
-            record = await run_task(req.task_id, req.persona_id, persist=task_storage.save_task_run)
+            record = await run_task(
+                req.task_id, req.persona_id, persist=task_storage.save_task_run, planner_mode=req.planner_mode
+            )
         except TaskRunRefused as exc:
             raise HTTPException(
                 status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}

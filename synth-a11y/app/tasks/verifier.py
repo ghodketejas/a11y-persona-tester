@@ -26,6 +26,10 @@ Barrier vs. restriction vs. inconclusive:
   does not produce this evidence ends as ``not_observed``.
 * ``policy_denied`` / ``scope_denied`` mean a required step was blocked by the
   persona policy or Scope Guard. That is a restriction, never a site barrier.
+  A planner's claim of a block counts only when the trace holds a denial of a
+  step this task type requires, made with the task's own parameters, that the
+  persona or scope leaves no permitted way around (see ``_corroborated_block``).
+* A verified success is decided first; no planner claim can relabel it.
 * ``not_observed`` means the bounded probe could not establish either.
 """
 from __future__ import annotations
@@ -34,11 +38,12 @@ from dataclasses import dataclass, field
 
 from playwright.async_api import Page
 
-from ..personas.schema import ActionType, AllowedKey
+from ..personas.schema import ActionType, AllowedKey, CapabilitySet
 from .actuator import ELEMENT_INDEX_JS, bounded_element_index
-from .executor import TaskExecutor
+from .executor import PreflightDenial, TaskExecutor
 from .fixtures import FixtureSite, ProbeRole
 from .models import (
+    ApprovedScope,
     BarrierFinding,
     BarrierKind,
     ConditionResult,
@@ -55,11 +60,19 @@ from .models import (
     TaskDefinition,
     TaskType,
     TerminalStatus,
+    TraceEvent,
     VerifiedOutcome,
     describe_success_conditions,
 )
+from .observations import extract_labeled_value
 from .planners import PlannerReport, StopReason
 from .sanitize import sanitize_text
+from .scope_guard import (
+    SCOPE_ACTION_CLASS_DENIED,
+    SCOPE_ACTIVATION_DENIED,
+    SCOPE_NAVIGATION_DENIED,
+    SCOPE_TEXT_TARGET_DENIED,
+)
 
 _PROBE_ELEMENT_JS = """(selector) => {
   const el = document.querySelector(selector);
@@ -93,6 +106,30 @@ _FIELD_ROLES = {
     FormFieldKey.EMAIL: ProbeRole.FORM_FIELD_EMAIL,
 }
 MAX_EVIDENCE_SEQUENCES = 40
+# Action classes without which a task of this type cannot be carried out or confirmed.
+REQUIRED_ACTIONS = {
+    TaskType.NAVIGATION: frozenset({
+        ActionType.KEY_PRESS, ActionType.OBSERVE_FOCUS_STATE, ActionType.OBSERVE_ARIA_SNAPSHOT,
+    }),
+    TaskType.SYNTHETIC_FORM: frozenset({
+        ActionType.KEY_PRESS, ActionType.TEXT_ENTRY, ActionType.OBSERVE_FOCUS_STATE,
+        ActionType.OBSERVE_ARIA_SNAPSHOT,
+    }),
+    TaskType.INFORMATION_RETRIEVAL: frozenset({ActionType.OBSERVE_ARIA_SNAPSHOT}),
+}
+# Keys that can stand in for each other (moving focus; activating the focused control).
+_INTERCHANGEABLE_KEYS = (
+    frozenset({AllowedKey.TAB, AllowedKey.SHIFT_TAB}),
+    frozenset({AllowedKey.ENTER, AllowedKey.SPACE}),
+)
+_PREFLIGHT_REASONS = frozenset({SCOPE_ACTIVATION_DENIED, SCOPE_NAVIGATION_DENIED, SCOPE_TEXT_TARGET_DENIED})
+# Which control roles a refused (action, reason) pair can stand in the way of. Only roles the
+# task actually needs are ever probed, so this is intersected with the task's required targets.
+_PREFLIGHT_OPERATIONS = {
+    (ActionType.TEXT_ENTRY, SCOPE_TEXT_TARGET_DENIED): frozenset(_FIELD_ROLES.values()),
+    (ActionType.KEY_PRESS, SCOPE_ACTIVATION_DENIED): frozenset({ProbeRole.NAVIGATION_TARGET, ProbeRole.FORM_SUBMIT}),
+    (ActionType.KEY_PRESS, SCOPE_NAVIGATION_DENIED): frozenset({ProbeRole.NAVIGATION_TARGET}),
+}
 
 REASON_ALL_CONDITIONS_MET = "SUCCESS_CONDITIONS_MET"
 REASON_BARRIER_CONFIRMED = "BARRIER_CONFIRMED"
@@ -221,9 +258,7 @@ def interrupted_outcome(
     reason: str,
 ) -> VerifiedOutcome:
     """Outcome for cancel / deadline / crash. Never success; never a barrier."""
-    restrictions = (
-        summarize_restrictions(executor, None) if executor is not None else RestrictionSummary()
-    )
+    restrictions = summarize_restrictions(executor) if executor is not None else RestrictionSummary()
     return VerifiedOutcome(
         status=status,
         reason_code=_safe_reason(reason),
@@ -285,23 +320,45 @@ def _evaluate_observed_fact(
     condition: ObservedFactCondition, claim: str | None, executor: TaskExecutor
 ) -> ConditionResult:
     if claim is None:
-        return ConditionResult(kind="observed_fact", satisfied=False, detail="no value was observed")
-    came_from_observation = _claim_in_permitted_observation(claim, executor)
+        return ConditionResult(kind="observed_fact", satisfied=False, detail="the planner reported no value")
+    paired_with_label = _claim_paired_with_label(claim, condition.fact_label, executor)
     equals_expected = claim == condition.expected_value
     detail = (
-        f"observed value equals expected: {equals_expected}; "
-        f"present in permitted observation: {came_from_observation}"
+        f"planner's answer equals the reviewed value: {equals_expected}; "
+        f"paired with '{condition.fact_label}' in a permitted observation: {paired_with_label}"
     )
     return ConditionResult(
-        kind="observed_fact", satisfied=equals_expected and came_from_observation, detail=detail
+        kind="observed_fact", satisfied=equals_expected and paired_with_label, detail=detail
     )
 
 
-def _claim_in_permitted_observation(claim: str, executor: TaskExecutor) -> bool:
-    return any(
-        item.kind == ActionType.OBSERVE_ARIA_SNAPSHOT and claim in item.text
-        for item in executor.observed_texts
+def _claim_paired_with_label(claim: str, label: str, executor: TaskExecutor) -> bool:
+    """The claim must be the value a permitted snapshot shows for ``label``, not text found elsewhere."""
+    return claim in _labeled_values(label, executor)
+
+
+def _labeled_values(label: str, executor: TaskExecutor) -> list[str]:
+    """Values that permitted aria snapshots showed for ``label``, oldest first."""
+    values = (
+        extract_labeled_value(item.text, label)
+        for item in executor.observed_texts if item.kind == ActionType.OBSERVE_ARIA_SNAPSHOT
     )
+    return [value for value in values if value is not None]
+
+
+def observed_fact_value(task: TaskDefinition, claim: str | None, executor: TaskExecutor) -> str | None:
+    """What a permitted observation showed for the requested label, read by trusted code.
+
+    A planner's answer is only echoed here when an observation really paired it
+    with the label; otherwise the latest observed value (or nothing) is recorded.
+    """
+    condition = next((c for c in task.success_conditions if isinstance(c, ObservedFactCondition)), None)
+    if condition is None:
+        return None
+    values = _labeled_values(condition.fact_label, executor)
+    if claim is not None and claim in values:
+        return claim
+    return values[-1] if values else None
 
 
 # --- barrier evidence ------------------------------------------------------------
@@ -511,7 +568,7 @@ async def verify_run(
     report: PlannerReport,
 ) -> VerifiedOutcome:
     """Combine executor terminals, restrictions and trusted state into one outcome."""
-    restrictions = summarize_restrictions(executor, report)
+    restrictions = summarize_restrictions(executor)
     if executor.terminal is not None:
         return _terminal_outcome(task, executor, initial, restrictions)
     try:
@@ -522,11 +579,11 @@ async def verify_run(
 
 
 async def _outcome_from_state(task, executor, probe, initial, final, report, restrictions) -> VerifiedOutcome:
-    conditions = evaluate_conditions(task, initial, final, report.claimed_answer, executor)
-    observed = _observed_result(initial, final, report.claimed_answer, _focus_stops(executor))
+    claim = report.claimed_answer
+    conditions = evaluate_conditions(task, initial, final, claim, executor)
+    observed = _observed_result(initial, final, claim, _focus_stops(executor),
+                                observed_fact=observed_fact_value(task, claim, executor))
     criteria = tuple(describe_success_conditions(task))
-    if restrictions.required_step_blocked_by in {"policy", "scope"}:
-        return _blocked_outcome(task, restrictions, conditions, observed, criteria)
     if conditions and all(c.satisfied for c in conditions):
         return VerifiedOutcome(
             status=TerminalStatus.SUCCESS, reason_code=REASON_ALL_CONDITIONS_MET,
@@ -534,6 +591,10 @@ async def _outcome_from_state(task, executor, probe, initial, final, report, res
             expected_criteria=criteria, conditions=conditions, restrictions=restrictions,
             observed=observed,
         )
+    blocked_by = await _corroborated_block(task, executor, probe, report)
+    if blocked_by is not None:
+        restrictions = restrictions.model_copy(update={"required_step_blocked_by": blocked_by})
+        return _blocked_outcome(task, restrictions, conditions, observed, criteria)
     barrier = await _find_barrier(task, executor, probe, initial, final)
     if barrier is not None:
         return VerifiedOutcome(
@@ -615,6 +676,10 @@ def _terminal_summary(status: TerminalStatus) -> str:
         TerminalStatus.TIMEOUT: "The elapsed-time or per-operation budget was exceeded.",
         TerminalStatus.EXECUTION_ERROR: "The browser or executor failed; this is not a site result.",
         TerminalStatus.CANCELLED: "The run was cancelled before it finished; partial work is not success.",
+        TerminalStatus.PLANNER_ERROR: (
+            "The AI planner stopped without a valid decision (provider failure, invalid output, or its "
+            "call or progress budget ran out). This is not a website result."
+        ),
     }
     return summaries.get(status, "The run ended before verification.")
 
@@ -629,7 +694,7 @@ def _focus_stops(executor: TaskExecutor) -> int:
 
 
 def _observed_result(
-    initial: PageState, final: PageState, claim: str | None, focus_stops: int
+    initial: PageState, final: PageState, claim: str | None, focus_stops: int, *, observed_fact: str | None = None
 ) -> ObservedResult:
     return ObservedResult(
         page_id_before=initial.page_id,
@@ -637,14 +702,14 @@ def _observed_result(
         form_status_before=initial.form_status,
         form_status_after=final.form_status,
         recorded_values=dict(final.values),
-        observed_fact=sanitize_text(claim, 120) if claim else None,
+        observed_fact=sanitize_text(observed_fact, 120) if observed_fact else None,
+        claimed_value=sanitize_text(claim, 120) if claim else None,
         focus_stops_observed=focus_stops,
     )
 
 
-def summarize_restrictions(
-    executor: TaskExecutor, report: PlannerReport | None
-) -> RestrictionSummary:
+def summarize_restrictions(executor: TaskExecutor) -> RestrictionSummary:
+    """Denial counts from the trace. ``required_step_blocked_by`` is set only by verification."""
     policy = [e for e in executor.trace if e.outcome == ExecutionOutcome.DENIED_BY_PERSONA]
     scope = [
         e for e in executor.trace
@@ -656,22 +721,110 @@ def summarize_restrictions(
         scope_denials=len(scope),
         first_policy_reason=policy[0].reason_code if policy else None,
         first_scope_reason=scope[0].reason_code if scope else None,
-        required_step_blocked_by=_corroborated_block(report, bool(policy), bool(scope)),
     )
 
 
-def _corroborated_block(
-    report: PlannerReport | None, trace_has_policy_denial: bool, trace_has_scope_denial: bool
+async def _corroborated_block(
+    task: TaskDefinition, executor: TaskExecutor, probe: TrustedProbe, report: PlannerReport
 ) -> str | None:
-    """A planner may say a required step was blocked; the trace must agree.
+    """A planner may say a required step was blocked; trusted evidence must agree.
 
-    The planner is untrusted (an AI proposer in a later checkpoint). A claimed
-    block only counts when the executor's own trace holds a matching denial,
-    so a planner cannot manufacture ``policy_denied``/``scope_denied``.
+    The planner is untrusted (an AI proposer from Checkpoint 6), so it could
+    provoke an unrelated denial on purpose (a screenshot for a screen-reader
+    profile, a key or text outside the task) and then claim it was blocked. A
+    claim counts only when the trace shows a denial of an action this task type
+    requires, attempted with the task's own parameters, that cannot be avoided.
     """
-    claimed = report.blocked_by if report is not None else None
-    if claimed == "policy" and trace_has_policy_denial:
+    claimed = report.blocked_by
+    if claimed == "policy" and _persona_blocked_required_step(task, executor):
         return "policy"
-    if claimed == "scope" and trace_has_scope_denial:
+    if claimed == "scope" and await _scope_blocked_required_step(task, executor, probe):
         return "scope"
     return None
+
+
+def _persona_blocked_required_step(task: TaskDefinition, executor: TaskExecutor) -> bool:
+    capabilities = executor.persona_snapshot.profile.capabilities
+    required = REQUIRED_ACTIONS[task.task_type]
+    return any(
+        _is_unavoidable_persona_denial(event, task.scope, capabilities)
+        for event in executor.trace
+        if event.outcome == ExecutionOutcome.DENIED_BY_PERSONA and _action_of(event) in required
+    )
+
+
+def _is_unavoidable_persona_denial(event: TraceEvent, scope: ApprovedScope, caps: CapabilitySet) -> bool:
+    action = _action_of(event)
+    if not _uses_task_parameters(event, action, scope):
+        return False
+    if action == ActionType.KEY_PRESS and action in caps.allowed_actions:
+        return not _permitted_alternative_keys(AllowedKey(event.parameters["key"]), scope, caps)
+    return True
+
+
+def _uses_task_parameters(event: TraceEvent, action: ActionType | None, scope: ApprovedScope) -> bool:
+    """True when the denied attempt used only what the task itself provides."""
+    params = event.parameters
+    if action == ActionType.KEY_PRESS:
+        return set(params) == {"key"} and params["key"] in {key.value for key in scope.allowed_keys}
+    if action == ActionType.TEXT_ENTRY:
+        return params.get("synthetic_text") in scope.allowed_text_values
+    return not params
+
+
+def _permitted_alternative_keys(key: AllowedKey, scope: ApprovedScope, caps: CapabilitySet) -> set:
+    group = next((keys for keys in _INTERCHANGEABLE_KEYS if key in keys), frozenset({key}))
+    return {other for other in group - {key} if other in scope.allowed_keys and other in caps.allowed_keys}
+
+
+async def _scope_blocked_required_step(task: TaskDefinition, executor: TaskExecutor, probe: TrustedProbe) -> bool:
+    required = REQUIRED_ACTIONS[task.task_type]
+    denied = [
+        event for event in executor.trace
+        if event.outcome == ExecutionOutcome.DENIED_BY_SCOPE and _action_of(event) in required
+    ]
+    if any(event.reason_code == SCOPE_ACTION_CLASS_DENIED for event in denied):
+        return True  # the approved scope does not allow a class this task needs at all
+    reasons_by_sequence = {event.sequence: event.reason_code for event in denied}
+    candidates = [
+        denial for denial in executor.preflight_denials
+        if reasons_by_sequence.get(denial.sequence) in _PREFLIGHT_REASONS
+    ]
+    if not candidates:
+        return False
+    indices_by_role = await _required_target_indices_by_role(task, probe)
+    return any(
+        _denial_blocks_required_operation(denial, reasons_by_sequence[denial.sequence], indices_by_role)
+        for denial in candidates
+    )
+
+
+def _denial_blocks_required_operation(
+    denial: PreflightDenial, reason_code: str, indices_by_role: dict[ProbeRole, int]
+) -> bool:
+    """A pre-flight denial is an unavoidable restriction only if it stopped the operation the
+    task needs on that very control: text entry on a field, activation of the link or submit.
+
+    Typing into a submit button, or activating a text field, is a mistaken attempt that the
+    task never required, so refusing it says nothing about whether the task could be done.
+    """
+    if denial.element_index is None:
+        return False  # the denied control was never identified, so it cannot be matched to a role
+    roles = _PREFLIGHT_OPERATIONS.get((denial.action, reason_code), frozenset())
+    return any(indices_by_role.get(role) == denial.element_index for role in roles)
+
+
+async def _required_target_indices_by_role(task: TaskDefinition, probe: TrustedProbe) -> dict[ProbeRole, int]:
+    indices = {}
+    for _, role in _required_targets(task):
+        element = await probe.probe_element(role)
+        if element.confirmed_present and element.element_index is not None:
+            indices[role] = element.element_index
+    return indices
+
+
+def _action_of(event: TraceEvent) -> ActionType | None:
+    try:
+        return ActionType(event.action)
+    except ValueError:
+        return None

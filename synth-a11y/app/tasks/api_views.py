@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..agent.config import load_agent_settings
 from ..personas.schema import ActionType
 from ..scanner.evidence import safe_evidence_path
 from .catalog import list_tasks
@@ -14,7 +15,18 @@ CATALOG_LIMITATIONS = (
     "generalize to real websites or to people with disabilities.",
     "Keyboard, screen-reader-oriented and low-vision profiles are testing approximations, "
     "not disability simulation, an actual screen reader, or WCAG certification.",
+    "AI mode is opt-in per run. The model only proposes one step at a time; persona policy, "
+    "the Scope Guard and trusted verification decide what runs and what the result is.",
 )
+
+
+def planner_modes_payload() -> dict:
+    """Planner choices for the UI. Readiness only; never a secret."""
+    return {
+        "default": "deterministic",
+        "deterministic": {"status": "ready", "sends_data_to_provider": False},
+        "ai": {**load_agent_settings().public_view(), "sends_data_to_provider": True},
+    }
 
 
 def task_catalog_payload() -> dict:
@@ -26,6 +38,7 @@ def task_catalog_payload() -> dict:
         "tasks": [task.to_public_summary() for task in list_tasks()],
         "implemented_actions": sorted(a.value for a in IMPLEMENTED_ACTIONS),
         "unsupported_actions": unsupported,
+        "planner_modes": planner_modes_payload(),
         "limitations": list(CATALOG_LIMITATIONS),
     }
 

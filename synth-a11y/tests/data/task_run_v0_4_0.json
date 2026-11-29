@@ -1,0 +1,332 @@
+{
+ "app_version": "0.4.0",
+ "counts": {
+  "denied_attempts": 0,
+  "elapsed_ms": 74,
+  "interactions": 2,
+  "network_denials": 0,
+  "observations": 2,
+  "total_steps": 4
+ },
+ "created_at": "2026-11-29T11:40:44.306751+00:00",
+ "disclaimers": [
+  "Deterministic run on a controlled offline fixture; not a real website or person.",
+  "Accessibility-oriented approximation; not disability simulation, a real screen reader, or WCAG certification.",
+  "No network access, credentials, purchases, or real submissions occurred."
+ ],
+ "duration_ms": 694,
+ "effective_scope": {
+  "effective_actions": [
+   "key_press",
+   "observe_focus_state",
+   "observe_aria_snapshot"
+  ],
+  "effective_keys": [
+   "Tab",
+   "Enter",
+   "Space"
+  ],
+  "effective_max_text_length": 0,
+  "limits": {
+   "max_denied_attempts": 4,
+   "max_elapsed_seconds": 20.0,
+   "max_interactions": 25,
+   "max_observations": 30,
+   "max_total_steps": 40,
+   "per_operation_timeout_seconds": 3.0
+  },
+  "note": "Effective actions are the intersection of persona capabilities and approved scope. Both layers still decide every action independently.",
+  "scope": {
+   "allowed_keys": [
+    "Tab",
+    "Enter",
+    "Space"
+   ],
+   "allowed_text_values": [],
+   "approved_paths": [
+    "/nav-inaccessible/index.html",
+    "/nav-inaccessible/contact.html"
+   ],
+   "external_navigation": "denied",
+   "fixture_id": "nav-inaccessible",
+   "network_egress": "denied",
+   "origin": "https://task-fixtures.invalid",
+   "permitted_actions": [
+    "key_press",
+    "viewport_configure",
+    "observe_focus_state",
+    "observe_aria_snapshot",
+    "observe_screenshot"
+   ],
+   "side_effects": "local_fixture_only",
+   "start_path": "/nav-inaccessible/index.html",
+   "viewport_width_max": 1280,
+   "viewport_width_min": 320
+  }
+ },
+ "evidence": [],
+ "finished_at": "2026-11-29T11:40:45.001606+00:00",
+ "mode": "offline_fixture",
+ "outcome": {
+  "barrier": {
+   "detail": "A complete, fully observed Tab cycle never focused 'Contact', and a trusted probe confirmed the control is present and visible.",
+   "evidence_sequences": [
+    1,
+    2,
+    3,
+    4
+   ],
+   "kind": "control_not_keyboard_reachable",
+   "probe_confirmed": true
+  },
+  "conditions": [
+   {
+    "detail": "page home -> home",
+    "kind": "page_transition",
+    "satisfied": false
+   }
+  ],
+  "expected_criteria": [
+   "Fixture page changes from 'home' to 'contact' through permitted actions."
+  ],
+  "observed": {
+   "focus_stops_observed": 1,
+   "form_status_after": null,
+   "form_status_before": null,
+   "observed_fact": null,
+   "page_id_after": "home",
+   "page_id_before": "home",
+   "recorded_values": {},
+   "recorded_values_label": "synthetic sample values, not real data"
+  },
+  "reason_code": "BARRIER_CONFIRMED",
+  "restrictions": {
+   "first_policy_reason": null,
+   "first_scope_reason": null,
+   "policy_denials": 0,
+   "required_step_blocked_by": null,
+   "scope_denials": 0
+  },
+  "status": "accessibility_barrier",
+  "summary": "Observed accessibility barrier on this controlled fixture: control_not_keyboard_reachable."
+ },
+ "persona": {
+  "digest": "fca5facf3ab4de176d99223fb481929eeee27b91bcac13544183d94a412085bd",
+  "profile": {
+   "base_profile_id": "keyboard",
+   "capabilities": {
+    "allowed_actions": [
+     "observe_aria_snapshot",
+     "observe_focus_state",
+     "scroll",
+     "key_press",
+     "text_entry",
+     "observe_semantic"
+    ],
+    "allowed_keys": [
+     "Enter",
+     "ArrowRight",
+     "ArrowUp",
+     "Escape",
+     "ArrowLeft",
+     "End",
+     "ArrowDown",
+     "Shift+Tab",
+     "Tab",
+     "Space",
+     "Home"
+    ],
+    "max_text_entry_length": 120,
+    "pointer_permitted": false,
+    "programmatic_dom_shortcuts": false,
+    "semantic_observation": true,
+    "viewport_width_max": null,
+    "viewport_width_min": null,
+    "visual_only_observation": false,
+    "zoom_percent_max": null,
+    "zoom_percent_min": null
+   },
+   "created_at": null,
+   "display_name": "Keyboard-only navigation",
+   "id": "keyboard",
+   "limitations": "Keyboard capability does not imply full task completion. Pointer actions and programmatic DOM focus/click shortcuts are denied. Not a claim about any individual's motor ability.",
+   "method": "Playwright presses Tab/Shift+Tab, records focus order and visible-focus hints, and runs bounded Enter activation only on controlled fixtures.",
+   "needs": "Tab/Shift+Tab focus, semantic controls and keyboard-reachable destinations",
+   "provenance": "built_in",
+   "review_status": "active",
+   "schema_version": "1.0",
+   "updated_at": null
+  },
+  "schema_version": "1.0"
+ },
+ "run_id": "7d4582fdb51d41e6914b4f6b103c78f5",
+ "schema_version": "1.0",
+ "task": {
+  "barrier_rules": [
+   "control_not_keyboard_reachable"
+  ],
+  "fixture_expectation": {
+   "expected_status": "accessibility_barrier",
+   "note": "Contact is a click-only div that is never focusable.",
+   "variant": "inaccessible"
+  },
+  "limits": {
+   "max_denied_attempts": 4,
+   "max_elapsed_seconds": 20.0,
+   "max_interactions": 25,
+   "max_observations": 30,
+   "max_total_steps": 40,
+   "per_operation_timeout_seconds": 3.0
+  },
+  "objective": "Using only keyboard actions, reach the Contact page of the synthetic Maple Library site and confirm it loaded.",
+  "schema_version": "1.0",
+  "scope": {
+   "allowed_keys": [
+    "Tab",
+    "Enter",
+    "Space"
+   ],
+   "allowed_text_values": [],
+   "approved_paths": [
+    "/nav-inaccessible/index.html",
+    "/nav-inaccessible/contact.html"
+   ],
+   "external_navigation": "denied",
+   "fixture_id": "nav-inaccessible",
+   "network_egress": "denied",
+   "origin": "https://task-fixtures.invalid",
+   "permitted_actions": [
+    "key_press",
+    "viewport_configure",
+    "observe_focus_state",
+    "observe_aria_snapshot",
+    "observe_screenshot"
+   ],
+   "side_effects": "local_fixture_only",
+   "start_path": "/nav-inaccessible/index.html",
+   "viewport_width_max": 1280,
+   "viewport_width_min": 320
+  },
+  "strategy": {
+   "expected_heading": "Contact the library",
+   "kind": "navigation",
+   "target_name": "Contact"
+  },
+  "success_conditions": [
+   {
+    "from_page_id": "home",
+    "kind": "page_transition",
+    "to_page_id": "contact"
+   }
+  ],
+  "task_id": "nav-contact-inaccessible",
+  "task_type": "navigation",
+  "title": "Navigate to Contact (inaccessible fixture)"
+ },
+ "trace": [
+  {
+   "action": "key_press",
+   "duration_ms": 3,
+   "event_type": "action",
+   "network_denials": 0,
+   "note": "",
+   "observation_summary": "Pressed Tab",
+   "outcome": "executed",
+   "parameters": {
+    "key": "Tab"
+   },
+   "persona_decision": {
+    "allowed": true,
+    "layer": "persona",
+    "message": "Action permitted by persona capability profile",
+    "reason_code": "ALLOWED"
+   },
+   "reason_code": "ALLOWED",
+   "scope_decision": {
+    "allowed": true,
+    "layer": "scope",
+    "message": "Inside the approved task scope",
+    "reason_code": "SCOPE_ALLOWED"
+   },
+   "sequence": 1,
+   "started_offset_ms": 0
+  },
+  {
+   "action": "observe_focus_state",
+   "duration_ms": 3,
+   "event_type": "observation",
+   "network_denials": 0,
+   "note": "",
+   "observation_summary": "focus: a 'Skip to main content'",
+   "outcome": "executed",
+   "parameters": {},
+   "persona_decision": {
+    "allowed": true,
+    "layer": "persona",
+    "message": "Action permitted by persona capability profile",
+    "reason_code": "ALLOWED"
+   },
+   "reason_code": "ALLOWED",
+   "scope_decision": {
+    "allowed": true,
+    "layer": "scope",
+    "message": "Inside the approved task scope",
+    "reason_code": "SCOPE_ALLOWED"
+   },
+   "sequence": 2,
+   "started_offset_ms": 3
+  },
+  {
+   "action": "key_press",
+   "duration_ms": 2,
+   "event_type": "action",
+   "network_denials": 0,
+   "note": "",
+   "observation_summary": "Pressed Tab",
+   "outcome": "executed",
+   "parameters": {
+    "key": "Tab"
+   },
+   "persona_decision": {
+    "allowed": true,
+    "layer": "persona",
+    "message": "Action permitted by persona capability profile",
+    "reason_code": "ALLOWED"
+   },
+   "reason_code": "ALLOWED",
+   "scope_decision": {
+    "allowed": true,
+    "layer": "scope",
+    "message": "Inside the approved task scope",
+    "reason_code": "SCOPE_ALLOWED"
+   },
+   "sequence": 3,
+   "started_offset_ms": 7
+  },
+  {
+   "action": "observe_focus_state",
+   "duration_ms": 2,
+   "event_type": "observation",
+   "network_denials": 0,
+   "note": "",
+   "observation_summary": "focus: document body (no control focused)",
+   "outcome": "executed",
+   "parameters": {},
+   "persona_decision": {
+    "allowed": true,
+    "layer": "persona",
+    "message": "Action permitted by persona capability profile",
+    "reason_code": "ALLOWED"
+   },
+   "reason_code": "ALLOWED",
+   "scope_decision": {
+    "allowed": true,
+    "layer": "scope",
+    "message": "Inside the approved task scope",
+    "reason_code": "SCOPE_ALLOWED"
+   },
+   "sequence": 4,
+   "started_offset_ms": 10
+  }
+ ]
+}

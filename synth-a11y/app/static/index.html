@@ -11,7 +11,7 @@
   <header class="topbar">
     <div class="container topinner">
       <div class="logo" aria-label="Synth A11y home"><span class="logo-mark" aria-hidden="true">◈</span><span>Synth<span class="logo-accent">A11y</span></span></div>
-      <span class="top-meta"><span class="online-dot"></span> Senior Design Prototype <span class="version">v0.4</span></span>
+      <span class="top-meta"><span class="online-dot"></span> Senior Design Prototype <span class="version">v0.5</span></span>
     </div>
   </header>
   <main id="main" class="container">
@@ -83,8 +83,8 @@
       <div id="persona-detail" class="persona-detail" aria-live="polite"></div>
     </section>
     <section class="tasks-section" aria-labelledby="tasks-title">
-      <div class="section-head"><div><span class="overline">03 / TASK RUNS</span><h2 id="tasks-title">Deterministic persona task runs</h2></div><span class="quiet-label">Offline fixtures only · no external sites</span></div>
-      <p class="section-note">A task run executes scripted keyboard actions on a reviewed, built-in practice page. Every action is checked against the active persona <em>and</em> the approved scope before it runs. This is separate from generic scans above: it is an accessibility-testing approximation, not disability simulation, a real screen reader, or WCAG certification.</p>
+      <div class="section-head"><div><span class="overline">03 / TASK RUNS</span><h2 id="tasks-title">Persona task runs</h2></div><span class="quiet-label">Offline fixtures only · no external sites</span></div>
+      <p class="section-note">A task run executes keyboard actions on a reviewed, built-in practice page. The actions come from a scripted planner by default, or from an AI planner if you opt in. Either way, every action is checked against the active persona <em>and</em> the approved scope before it runs, and the result is verified independently of the planner. This is separate from generic scans above: it is an accessibility-testing approximation, not disability simulation, a real screen reader, or WCAG certification.</p>
       <form id="task-run-form" class="scan-card">
         <div class="form-grid">
           <label for="task-persona">Active persona
@@ -95,6 +95,13 @@
           </label>
         </div>
         <div class="input-notes"><span id="task-persona-help">Only reviewed, active personas can run tasks. Drafts and discarded profiles are refused.</span><span>The browser can only reach the built-in fixture page; any other address is refused.</span></div>
+        <fieldset class="planner-choice">
+          <legend>Planner</legend>
+          <label class="toggle"><input type="radio" name="planner-mode" value="deterministic" checked> Deterministic (scripted, default)</label>
+          <label class="toggle"><input type="radio" name="planner-mode" value="ai" aria-describedby="planner-status ai-data-notice"> AI planner (opt-in, configured Gemini model)</label>
+          <p id="planner-status" class="planner-status" aria-live="polite">Checking AI planner configuration…</p>
+          <p id="ai-data-notice" class="ai-notice">AI mode sends the task goal, the persona's permitted actions and permitted synthetic observations from the offline practice page (accessibility-tree text and focus readings) to the configured Gemini model. No screenshots, real websites, credentials or personal data are sent. The model cannot declare success: results are verified independently. Deterministic mode sends nothing to any provider.</p>
+        </fieldset>
         <div id="task-scope" class="task-scope" aria-live="polite"></div>
         <div class="form-footer"><span class="helper">One run at a time. Results are stored locally.</span>
           <button class="primary-button" id="task-run-btn" type="submit"><span>Run task</span><span class="button-arrow" aria-hidden="true">↗</span></button>

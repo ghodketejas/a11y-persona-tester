@@ -11,6 +11,9 @@ Three kinds of data are kept apart on purpose:
 Every model forbids unknown fields and implicit coercion. Success predicates
 are a finite declarative vocabulary; no field carries code, scripts, selectors
 or Python expressions.
+
+Task-run schema 1.1 (Checkpoint 6) is additive: ``planner_mode`` and ``agent``
+(bounded AI planner diagnostics). Schema 1.0 rows still load, as deterministic runs.
 """
 from __future__ import annotations
 
@@ -38,7 +41,8 @@ from ..personas.schema import (
 )
 
 TASK_SCHEMA_VERSION: Literal["1.0"] = "1.0"
-TASK_RUN_SCHEMA_VERSION: Literal["1.0"] = "1.0"
+TASK_RUN_SCHEMA_VERSION: Literal["1.1"] = "1.1"
+LEGACY_TASK_RUN_SCHEMA_VERSION: Literal["1.0"] = "1.0"
 SYNTHETIC_ORIGIN = "https://task-fixtures.invalid"
 
 MAX_TRACE_EVENTS = 200
@@ -99,6 +103,7 @@ class TerminalStatus(str, Enum):
     STEP_LIMIT = "step_limit"
     EXECUTION_ERROR = "execution_error"
     CANCELLED = "cancelled"
+    PLANNER_ERROR = "planner_error"  # AI runs only: the planner stopped without a valid decision
 
 
 class BarrierKind(str, Enum):
@@ -572,7 +577,12 @@ class RestrictionSummary(BaseModel):
 
 
 class ObservedResult(BaseModel):
-    """Sanitized state read by trusted verification (synthetic data only)."""
+    """Sanitized state read by trusted verification (synthetic data only).
+
+    ``observed_fact`` is what a permitted observation showed for the requested
+    label, read by the verifier. ``claimed_value`` is the planner's answer: an
+    untrusted claim kept for transparency, never evidence on its own.
+    """
 
     model_config = STRICT_FROZEN
 
@@ -587,6 +597,7 @@ class ObservedResult(BaseModel):
         "synthetic sample values, not real data"
     )
     observed_fact: Annotated[StrictStr, Field(max_length=120)] | None = None
+    claimed_value: Annotated[StrictStr, Field(max_length=120)] | None = None
     focus_stops_observed: Annotated[StrictInt, Field(ge=0, le=200)] = 0
 
 
@@ -654,6 +665,16 @@ def _require_counts_match_trace(counts: BudgetCounts, trace: tuple[TraceEvent, .
             raise ValueError(f"counts.{name} does not match the recorded trace")
 
 
+def _require_decisions_match_trace(agent: AgentRunMetadata, trace: tuple[TraceEvent, ...]) -> None:
+    """Each validated AI action is exactly one executor event; only an interruption may leave one in flight."""
+    in_flight_allowed = agent.end_reason in _INTERRUPTED_END_REASONS
+    if agent.action_decisions == len(trace):
+        return
+    if in_flight_allowed and agent.action_decisions == len(trace) + 1:
+        return
+    raise ValueError("AI action decisions do not match the recorded trace")
+
+
 def _require_evidence_matches_screenshots(
     evidence: tuple[EvidenceReference, ...], trace: tuple[TraceEvent, ...]
 ) -> None:
@@ -668,15 +689,128 @@ def _require_evidence_matches_screenshots(
             raise ValueError("evidence must come from an executed screenshot observation")
 
 
-class TaskRunRecord(BaseModel):
-    """Durable, validated record of one deterministic task run."""
+# --- AI planner metadata (Checkpoint 6) ----------------------------------------
+
+NonNegativeInt = Annotated[StrictInt, Field(ge=0)]
+AgentEndReason = Literal[
+    "model_stop", "executor_terminal", "provider_failure", "invalid_output", "call_limit", "time_limit",
+    "no_progress", "request_too_large", "input_error", "cancelled", "run_timeout", "run_error", "not_started",
+]
+AgentStopClaim = Literal[
+    "task_completed", "answer_found", "answer_not_found", "target_not_found", "activation_no_effect",
+    "required_step_blocked", "cannot_continue",
+]
+_INTERRUPTED_END_REASONS = frozenset({"cancelled", "run_timeout", "run_error"})
+DETERMINISTIC_DISCLAIMERS = (
+    "Deterministic run on a controlled offline fixture; not a real website or person.",
+    "Accessibility-oriented approximation; not disability simulation, a real screen "
+    "reader, or WCAG certification.",
+    "No network access, credentials, purchases, or real submissions occurred.",
+)
+AI_DISCLAIMERS = (
+    "AI-planned run on a controlled offline fixture; not a real website or person.",
+    "Accessibility-oriented approximation; not disability simulation, a real screen "
+    "reader, or WCAG certification.",
+    "Only permitted synthetic text observations were sent to the configured model provider; "
+    "no screenshots, credentials, purchases, or real submissions.",
+    "The outcome was decided by trusted verification, not by the model's claims.",
+)
+TEST_DOUBLE_DISCLAIMER = (
+    "Planner replies came from an injected test double, not a live model: this shows "
+    "integration and guard behaviour only, not model capability."
+)
+
+
+class AgentUsage(BaseModel):
+    model_config = STRICT_FROZEN
+
+    reported_calls: NonNegativeInt = 0
+    input_tokens: NonNegativeInt | None = None
+    output_tokens: NonNegativeInt | None = None
+    total_tokens: NonNegativeInt | None = None
+    note: Literal["Provider-reported token counts; null means not reported. Not a cost figure."] = (
+        "Provider-reported token counts; null means not reported. Not a cost figure."
+    )
+
+
+class AgentBudgetSnapshot(BaseModel):
+    model_config = STRICT_FROZEN
+
+    max_calls: Annotated[StrictInt, Field(ge=1, le=100)]
+    max_transient_retries: Annotated[StrictInt, Field(ge=0, le=10)]
+    max_repairs: Annotated[StrictInt, Field(ge=0, le=10)]
+    per_call_timeout_seconds: Annotated[float, Field(gt=0, le=60)]
+    max_request_bytes: Annotated[StrictInt, Field(ge=1, le=262_144)]
+    max_output_tokens: Annotated[StrictInt, Field(ge=1, le=8192)]
+    no_progress_step_limit: Annotated[StrictInt, Field(ge=1, le=MAX_TOTAL_STEPS)]
+    repeat_limit: Annotated[StrictInt, Field(ge=2, le=MAX_TOTAL_STEPS)]
+
+
+class AgentRunMetadata(BaseModel):
+    """Bounded, sanitized diagnostics for an AI-planned run. No prompts, replies or keys."""
 
     model_config = STRICT_FROZEN
 
-    schema_version: Literal["1.0"] = TASK_RUN_SCHEMA_VERSION
+    metadata_version: Literal["1.0"] = "1.0"
+    protocol_version: Literal["1.0"] = "1.0"
+    provider: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_.-]{0,39}$")]
+    model: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_.-]{0,63}$")]
+    provenance: Literal["live_provider", "injected_test_double"]
+    end_reason: AgentEndReason
+    end_reason_code: ReasonCode
+    model_stop_claim: AgentStopClaim | None = None
+    provider_calls: NonNegativeInt
+    transient_retries: NonNegativeInt
+    repair_attempts: NonNegativeInt
+    invalid_replies: NonNegativeInt
+    provider_errors: NonNegativeInt
+    action_decisions: NonNegativeInt
+    stop_decisions: Annotated[StrictInt, Field(ge=0, le=1)]
+    interrupted_calls: Annotated[StrictInt, Field(ge=0, le=1)] = 0
+    rejected_reply_codes: Annotated[tuple[ReasonCode, ...], Field(max_length=10)] = ()
+    no_progress_detected: StrictBool = False
+    provider_elapsed_ms: NonNegativeInt
+    usage: AgentUsage
+    budget: AgentBudgetSnapshot
+    data_shared: Literal["task brief, persona capability summary, permitted text observations"] = (
+        "task brief, persona capability summary, permitted text observations"
+    )
+    screenshots_shared: Literal[False] = False
+
+    @model_validator(mode="after")
+    def _counts_are_consistent(self) -> AgentRunMetadata:
+        outcomes = (self.action_decisions + self.stop_decisions + self.invalid_replies + self.provider_errors
+                    + self.interrupted_calls)
+        if self.provider_calls != outcomes:
+            raise ValueError("every provider call must end as exactly one decision, rejection, error or interruption")
+        if self.interrupted_calls and self.end_reason not in _INTERRUPTED_END_REASONS:
+            raise ValueError("only an interrupted run can leave a provider call unfinished")
+        budget = self.budget
+        if self.provider_calls > budget.max_calls or self.repair_attempts > budget.max_repairs:
+            raise ValueError("planner counts exceed the recorded budget")
+        if self.transient_retries > budget.max_transient_retries:
+            raise ValueError("planner retries exceed the recorded budget")
+        if len(self.rejected_reply_codes) > self.invalid_replies:
+            raise ValueError("more rejection codes than rejected replies")
+        stopped = self.end_reason == "model_stop"
+        if stopped != (self.stop_decisions == 1) or stopped != (self.model_stop_claim is not None):
+            raise ValueError("a model stop needs exactly one stop decision and its claim")
+        if self.no_progress_detected != (self.end_reason == "no_progress"):
+            raise ValueError("no_progress_detected must match the end reason")
+        return self
+
+
+class TaskRunRecord(BaseModel):
+    """Durable, validated record of one task run (deterministic or AI-planned)."""
+
+    model_config = STRICT_FROZEN
+
+    schema_version: Literal["1.0", "1.1"] = TASK_RUN_SCHEMA_VERSION
     run_id: RunId
     app_version: Annotated[StrictStr, Field(max_length=16)]
     mode: Literal["offline_fixture"] = "offline_fixture"
+    planner_mode: Literal["deterministic", "ai"] = "deterministic"
+    agent: AgentRunMetadata | None = None
     created_at: Annotated[StrictStr, Field(max_length=40)]
     finished_at: Annotated[StrictStr, Field(max_length=40)]
     duration_ms: Annotated[StrictInt, Field(ge=0)]
@@ -687,12 +821,21 @@ class TaskRunRecord(BaseModel):
     counts: BudgetCounts
     trace: Annotated[tuple[TraceEvent, ...], Field(max_length=MAX_TRACE_EVENTS)]
     evidence: Annotated[tuple[EvidenceReference, ...], Field(max_length=MAX_EVIDENCE_ITEMS)] = ()
-    disclaimers: Annotated[tuple[StrictStr, ...], Field(max_length=6)] = (
-        "Deterministic run on a controlled offline fixture; not a real website or person.",
-        "Accessibility-oriented approximation; not disability simulation, a real screen "
-        "reader, or WCAG certification.",
-        "No network access, credentials, purchases, or real submissions occurred.",
-    )
+    disclaimers: Annotated[tuple[StrictStr, ...], Field(max_length=6)] = DETERMINISTIC_DISCLAIMERS
+
+    @model_validator(mode="after")
+    def _planner_metadata_is_consistent(self) -> TaskRunRecord:
+        if self.schema_version == LEGACY_TASK_RUN_SCHEMA_VERSION and (
+            self.planner_mode != "deterministic" or self.agent is not None
+        ):
+            raise ValueError("schema 1.0 records can only describe deterministic runs")
+        if (self.planner_mode == "ai") != (self.agent is not None):
+            raise ValueError("AI planner metadata is required for, and only for, AI runs")
+        if self.outcome.status == TerminalStatus.PLANNER_ERROR and self.planner_mode != "ai":
+            raise ValueError("planner_error only describes AI-planned runs")
+        if self.agent is not None:
+            _require_decisions_match_trace(self.agent, self.trace)
+        return self
 
     @model_validator(mode="after")
     def _evidence_matches_trace(self) -> TaskRunRecord:
@@ -731,13 +874,17 @@ class TaskRunRecord(BaseModel):
             "status": self.outcome.status.value,
             "duration_ms": self.duration_ms,
             "action_count": self.counts.total_steps,
+            "planner_mode": self.planner_mode,
+            "planner_provenance": self.agent.provenance if self.agent else None,
         }
 
 
 class TaskRunRequest(BaseModel):
-    """Client request: only identifiers. No URLs, scopes, predicates or scripts."""
+    """Client request: identifiers plus an explicit planner opt-in. No URLs, scopes, predicates,
+    budgets, providers, models or instructions."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     task_id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
     persona_id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_-]{1,64}$")]
+    planner_mode: Literal["deterministic", "ai"] = "deterministic"
