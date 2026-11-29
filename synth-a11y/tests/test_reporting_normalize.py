@@ -20,6 +20,17 @@ def test_page_key_strips_fragments_and_keeps_demo_urls():
     assert normalize_page_key("") == "unknown:"
 
 
+def test_page_key_preserves_query_and_path_distinctions():
+    assert normalize_page_key("https://ex.test/a?id=1") != normalize_page_key(
+        "https://ex.test/a?id=2"
+    )
+    assert normalize_page_key("https://ex.test/a") != normalize_page_key("https://ex.test/a/")
+    # Query order is canonicalized so genuine duplicates still match.
+    assert normalize_page_key("https://ex.test/a?b=1&c=2") == normalize_page_key(
+        "https://ex.test/a?c=2&b=1#frag"
+    )
+
+
 def test_uncertain_targets_stay_distinct():
     scan = {
         "id": "a" * 32,
@@ -33,6 +44,7 @@ def test_uncertain_targets_stay_distinct():
     findings = normalize_scan_findings(scan)
     assert findings[0].target_uncertain and findings[1].target_uncertain
     assert findings[0].target_key != findings[1].target_key
+    assert findings[0].target_digest != findings[1].target_digest
 
 
 def test_non_barrier_outcomes_are_not_findings():

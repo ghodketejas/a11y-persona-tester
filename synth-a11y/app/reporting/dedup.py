@@ -2,25 +2,47 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass
 
 from .normalize import NormalizedFinding
 
 
-def identity_key(finding: NormalizedFinding) -> str:
-    """Comparable target/page + rule/engine + element identity + kind.
+def identity_fields(finding: NormalizedFinding) -> dict[str, str]:
+    """Structured identity components. Delimiter-safe; not a pipe-joined string."""
+    return {
+        "kind": finding.kind,
+        "engine": finding.engine,
+        "rule_id": finding.rule_id,
+        "page_key": finding.page_key,
+        # Digest of the full target material — never a truncated selector prefix.
+        "target_digest": finding.target_digest,
+    }
 
-    Title, severity and WCAG tags alone never form a group key.
-    Uncertain targets stay distinct via their finding-specific target_key.
+
+def identity_key(finding: NormalizedFinding) -> str:
+    """Canonical JSON identity. Title, severity and WCAG tags are excluded.
+
+    Using JSON object fields avoids collisions that pipe-joined strings can cause
+    when page_key or selectors contain ``|`` or other delimiters.
     """
-    return "|".join(
-        (
-            finding.kind,
-            finding.engine,
-            finding.rule_id,
-            finding.page_key,
-            finding.target_key,
-        )
+    return json.dumps(
+        identity_fields(finding),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+
+
+def identity_tuple(finding: NormalizedFinding) -> tuple[str, str, str, str, str]:
+    """Hashable bucket key equivalent to ``identity_key``."""
+    fields = identity_fields(finding)
+    return (
+        fields["kind"],
+        fields["engine"],
+        fields["rule_id"],
+        fields["page_key"],
+        fields["target_digest"],
     )
 
 
@@ -38,6 +60,7 @@ class FindingGroup:
     rule_id: str
     page_key: str
     target_key: str
+    target_digest: str
     target_uncertain: bool
     member_ids: tuple[str, ...]
     member_count: int
@@ -48,14 +71,15 @@ class FindingGroup:
 
 
 def group_findings(findings: list[NormalizedFinding]) -> list[FindingGroup]:
-    buckets: dict[str, list[NormalizedFinding]] = {}
+    buckets: dict[tuple[str, str, str, str, str], list[NormalizedFinding]] = {}
     for finding in findings:
-        buckets.setdefault(identity_key(finding), []).append(finding)
+        buckets.setdefault(identity_tuple(finding), []).append(finding)
 
     groups: list[FindingGroup] = []
-    for key in sorted(buckets):
-        members = sorted(buckets[key], key=lambda item: item.finding_id)
+    for key_tuple in sorted(buckets):
+        members = sorted(buckets[key_tuple], key=lambda item: item.finding_id)
         first = members[0]
+        key = identity_key(first)
         impacts = tuple(
             sorted({item.impact for item in members if item.impact is not None})
         )
@@ -71,6 +95,7 @@ def group_findings(findings: list[NormalizedFinding]) -> list[FindingGroup]:
                 rule_id=first.rule_id,
                 page_key=first.page_key,
                 target_key=first.target_key,
+                target_digest=first.target_digest,
                 target_uncertain=first.target_uncertain,
                 member_ids=tuple(item.finding_id for item in members),
                 member_count=len(members),

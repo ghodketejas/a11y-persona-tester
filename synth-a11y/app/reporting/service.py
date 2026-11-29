@@ -31,6 +31,7 @@ def _finding_dict(item: normalize.NormalizedFinding) -> dict[str, Any]:
         "title": item.title,
         "page_key": item.page_key,
         "target_key": item.target_key,
+        "target_digest": item.target_digest,
         "target_uncertain": item.target_uncertain,
         "wcag_criteria": list(item.wcag_criteria),
         "source_run_id": item.source_run_id,
@@ -54,6 +55,7 @@ def _group_dict(group: dedup.FindingGroup) -> dict[str, Any]:
         "rule_id": group.rule_id,
         "page_key": group.page_key,
         "target_key": group.target_key,
+        "target_digest": group.target_digest,
         "target_uncertain": group.target_uncertain,
         "member_ids": list(group.member_ids),
         "member_count": group.member_count,
@@ -237,8 +239,11 @@ def build_results_report(request: ReportRequest) -> dict[str, Any]:
         "import_policy": IMPORT_POLICY,
         "limitations": list(REPORT_LIMITATIONS),
         "dedup_rule": (
-            "Groups share kind|engine|rule_id|page_key|target_key. Title, severity "
-            "and WCAG tags alone never merge findings. Uncertain targets stay distinct."
+            "Groups share a structured JSON identity over kind, engine, rule_id, "
+            "page_key (path+query, no fragment), and target_digest (SHA-256 of the "
+            "full selector or barrier target — never a truncated selector prefix). "
+            "Title, severity and WCAG tags alone never merge findings. Uncertain "
+            "targets stay distinct."
         ),
         "priority_rule": (
             "P1 verified barriers; P2 serious+WCAG or scans with a confirmed "

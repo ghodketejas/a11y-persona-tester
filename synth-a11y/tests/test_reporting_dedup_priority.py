@@ -1,13 +1,22 @@
 """Deduplication, priority and linkage rules."""
 from __future__ import annotations
 
-from app.reporting.dedup import group_findings, identity_key
+import hashlib
+import json
+
+from app.reporting.dedup import group_findings, identity_fields, identity_key
 from app.reporting.links import associate_findings, linked_scan_group_ids
-from app.reporting.normalize import NormalizedFinding
+from app.reporting.normalize import NormalizedFinding, normalize_page_key, normalize_scan_findings
 from app.reporting.priority import prioritize_groups, findings_index
 
 
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def _finding(**kwargs) -> NormalizedFinding:
+    target_key = kwargs.pop("target_key", "img.hero")
+    target_digest = kwargs.pop("target_digest", _digest(target_key))
     base = dict(
         finding_id="f1",
         kind="scan_issue",
@@ -16,7 +25,8 @@ def _finding(**kwargs) -> NormalizedFinding:
         impact="serious",
         title="Missing alt",
         page_key="demo://inaccessible",
-        target_key="img.hero",
+        target_key=target_key,
+        target_digest=target_digest,
         target_uncertain=False,
         wcag_criteria=(),
         source_run_id="s1",
@@ -183,3 +193,126 @@ def test_possible_association_does_not_upgrade_priority():
     }
     scan_group = next(group.group_id for group in groups if group.kind == "scan_issue")
     assert decisions[scan_group].priority == "P4"
+
+
+def test_identity_key_is_structured_json_not_pipe_joined():
+    finding = _finding(target_key="a|b|c", page_key="https://ex.test/p?x=1|2")
+    key = identity_key(finding)
+    parsed = json.loads(key)
+    assert parsed == identity_fields(finding)
+    assert set(parsed) == {"kind", "engine", "rule_id", "page_key", "target_digest"}
+    # Pipe characters in fields must not create ambiguous joined identities.
+    other = _finding(
+        finding_id="f2",
+        target_key="a",
+        page_key="https://ex.test/p?x=1",
+        engine="legacy|axe",
+        rule_id="b|c",
+    )
+    assert identity_key(finding) != identity_key(other)
+
+
+def test_distinct_query_and_path_pages_do_not_merge():
+    shared = dict(engine="legacy", rule_id="image-alt", target_key="#main img")
+    a = _finding(
+        finding_id="scan:1:0",
+        page_key=normalize_page_key("https://ex.test/items?id=1"),
+        **shared,
+    )
+    b = _finding(
+        finding_id="scan:2:0",
+        page_key=normalize_page_key("https://ex.test/items?id=2"),
+        **shared,
+    )
+    c = _finding(
+        finding_id="scan:3:0",
+        page_key=normalize_page_key("https://ex.test/items/"),
+        **shared,
+    )
+    d = _finding(
+        finding_id="scan:4:0",
+        page_key=normalize_page_key("https://ex.test/items"),
+        **shared,
+    )
+    groups = group_findings([a, b, c, d])
+    assert len(groups) == 4
+    assert normalize_page_key("https://ex.test/items?id=1") != normalize_page_key(
+        "https://ex.test/items?id=2"
+    )
+    assert normalize_page_key("https://ex.test/items/") != normalize_page_key(
+        "https://ex.test/items"
+    )
+
+
+def test_truncated_selector_prefix_does_not_merge_distinct_elements():
+    prefix = "div.wrapper > ul > li > button.action-" + ("x" * 180)
+    left_selector = prefix + "-left-unique-tail"
+    right_selector = prefix + "-right-unique-tail"
+    assert left_selector[:200] == right_selector[:200]
+
+    scan = {
+        "id": "b" * 32,
+        "url": "https://ex.test/form",
+        "issues": [
+            {
+                "id": "control-name",
+                "source": "legacy",
+                "impact": "serious",
+                "title": "Left",
+                "selector": left_selector,
+            },
+            {
+                "id": "control-name",
+                "source": "legacy",
+                "impact": "serious",
+                "title": "Right",
+                "selector": right_selector,
+            },
+        ],
+        "evidence": [],
+    }
+    findings = normalize_scan_findings(scan)
+    assert findings[0].target_digest != findings[1].target_digest
+    assert findings[0].target_key != findings[1].target_key
+    groups = group_findings(findings)
+    assert len(groups) == 2
+
+
+def test_genuine_duplicates_still_merge_on_full_selector_and_page():
+    selector = "form#request >> button#submit"
+    scan_a = {
+        "id": "c" * 32,
+        "url": "https://ex.test/app?view=edit&tab=main",
+        "issues": [
+            {
+                "id": "button-name",
+                "source": "axe",
+                "impact": "serious",
+                "title": "Name",
+                "selector": selector,
+            }
+        ],
+        "evidence": [],
+    }
+    scan_b = {
+        "id": "d" * 32,
+        # Same page identity after query canonicalization (param order differs).
+        "url": "https://ex.test/app?tab=main&view=edit#section",
+        "issues": [
+            {
+                "id": "button-name",
+                "source": "axe",
+                "impact": "moderate",
+                "title": "Name again",
+                "selector": selector,
+            }
+        ],
+        "evidence": [],
+    }
+    findings = normalize_scan_findings(scan_a) + normalize_scan_findings(scan_b)
+    assert findings[0].page_key == findings[1].page_key
+    assert findings[0].target_digest == findings[1].target_digest
+    groups = group_findings(findings)
+    assert len(groups) == 1
+    assert groups[0].member_count == 2
+    assert groups[0].target_digest == _digest(selector)

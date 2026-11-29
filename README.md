@@ -365,7 +365,7 @@ Checkpoint 7 turns stored scan reports and task-run records into a reproducible 
 
 ### Dedup, priority and linkage
 
-- Dedup identity: `kind|engine|rule_id|page_key|target_key`. Title, severity or WCAG tags alone never merge rows. Uncertain targets stay distinct. Legacy and axe engines stay separate.
+- Dedup identity: structured JSON over `kind`, `engine`, `rule_id`, `page_key` (path + query, fragment dropped), and `target_digest` (SHA-256 of the full selector/barrier target — never a truncated selector). Title, severity or WCAG tags alone never merge rows. Uncertain targets stay distinct. Legacy and axe engines stay separate.
 - Priority tiers (distinct from severity): **P1** verified task barriers; **P2** serious+WCAG or scans with a **confirmed** evidence-supported barrier association; **P3** serious without WCAG or moderate+WCAG; **P4** other confirmed; **PU** unknown. `possible` associations do not upgrade priority. AI claims never upgrade priority.
 - Issue↔barrier links require compatible page identity plus related semantics; shared evidence can raise a link to `confirmed`, otherwise `possible`, `no_link` or `insufficient_evidence`. Co-occurrence is not causal proof. CP3 demo fixtures and CP5/6 task fixtures typically do not share page identity.
 

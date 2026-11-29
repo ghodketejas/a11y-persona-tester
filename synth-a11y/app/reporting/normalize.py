@@ -1,12 +1,17 @@
 """Normalize scan issues and verified task barriers into comparable rows."""
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from ..tasks.models import TaskRunRecord, TerminalStatus
 from .contracts import MAX_FINDINGS
+
+# Display/storage bound for selectors in exported rows. Identity never uses a
+# truncated prefix alone — see ``target_digest``.
+MAX_TARGET_KEY_CHARS = 2000
 
 
 @dataclass(frozen=True)
@@ -19,6 +24,7 @@ class NormalizedFinding:
     title: str
     page_key: str
     target_key: str
+    target_digest: str
     target_uncertain: bool
     wcag_criteria: tuple[str, ...]
     source_run_id: str
@@ -40,8 +46,25 @@ class NormalizeResult:
     skipped_non_barrier_outcomes: dict[str, int] = field(default_factory=dict)
 
 
+def _sha256_text(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _canonicalize_query(query: str) -> str:
+    """Stable query encoding: keep all params, sort by name then value."""
+    if not query:
+        return ""
+    pairs = parse_qsl(query, keep_blank_values=True)
+    pairs.sort(key=lambda item: (item[0], item[1]))
+    return urlencode(pairs, doseq=True)
+
+
 def normalize_page_key(url: str | None) -> str:
-    """Stable page identity without fragments. Empty/unknown stays explicit."""
+    """Stable page identity: scheme/host/path/query; fragment dropped.
+
+    Query parameters are preserved (sorted for stability). Path distinctions
+    including trailing slash are preserved. Empty/unknown stays explicit.
+    """
     text = (url or "").strip()
     if not text:
         return "unknown:"
@@ -49,12 +72,14 @@ def normalize_page_key(url: str | None) -> str:
         return text
     parts = urlsplit(text)
     if not parts.scheme and not parts.netloc:
-        return f"raw:{text[:200]}"
+        # Non-URL tokens: never truncate for identity — digest when long.
+        if len(text) <= MAX_TARGET_KEY_CHARS:
+            return f"raw:{text}"
+        return f"rawsha256:{_sha256_text(text)}"
     path = parts.path or ""
-    cleaned = urlunsplit((parts.scheme, parts.netloc, path, "", ""))
-    if cleaned.endswith("/") and path not in ("", "/"):
-        return cleaned.rstrip("/")
-    return cleaned
+    query = _canonicalize_query(parts.query)
+    # Keep path exactly (including trailing slash); only drop the fragment.
+    return urlunsplit((parts.scheme, parts.netloc, path, query, ""))
 
 
 def _wcag_criteria(issue: dict[str, Any]) -> tuple[str, ...]:
@@ -65,13 +90,27 @@ def _wcag_criteria(issue: dict[str, Any]) -> tuple[str, ...]:
     return tuple(str(item) for item in criteria if isinstance(item, str) and item)
 
 
-def _target_key(issue: dict[str, Any], finding_id: str) -> tuple[str, bool]:
+def _target_identity(issue: dict[str, Any], finding_id: str) -> tuple[str, str, bool]:
+    """Return (target_key, target_digest, uncertain).
+
+    ``target_digest`` is always over the full selector (or uncertain id). A
+    truncated selector is never used as the grouping identity.
+    """
     selector = issue.get("selector")
     if isinstance(selector, str):
         cleaned = selector.strip()
         if cleaned and cleaned.lower() not in {"unknown", "n/a", "(unknown)"}:
-            return cleaned[:200], False
-    return f"uncertain:{finding_id}", True
+            digest = _sha256_text(cleaned)
+            if len(cleaned) <= MAX_TARGET_KEY_CHARS:
+                return cleaned, digest, False
+            preview = cleaned[:64]
+            return (
+                f"selector_sha256:{digest};len={len(cleaned)};prefix:{preview}",
+                digest,
+                False,
+            )
+    material = f"uncertain:{finding_id}"
+    return material, _sha256_text(material), True
 
 
 def _scan_engine(issue: dict[str, Any]) -> str:
@@ -102,7 +141,7 @@ def normalize_scan_findings(scan: dict[str, Any]) -> list[NormalizedFinding]:
         if not isinstance(issue, dict):
             continue
         finding_id = f"scan:{scan_id}:{index}"
-        target_key, uncertain = _target_key(issue, finding_id)
+        target_key, target_digest, uncertain = _target_identity(issue, finding_id)
         impact = issue.get("impact")
         impact_text = impact if isinstance(impact, str) else None
         title = str(issue.get("title") or issue.get("help") or _scan_rule_id(issue))[:300]
@@ -116,6 +155,7 @@ def normalize_scan_findings(scan: dict[str, Any]) -> list[NormalizedFinding]:
                 title=title,
                 page_key=page_key,
                 target_key=target_key,
+                target_digest=target_digest,
                 target_uncertain=uncertain,
                 wcag_criteria=_wcag_criteria(issue),
                 source_run_id=scan_id,
@@ -144,6 +184,7 @@ def normalize_barrier_finding(record: TaskRunRecord) -> NormalizedFinding | None
     finding_id = f"barrier:{record.run_id}"
     page_key = f"fixture:{record.task.scope.fixture_id}{record.task.scope.start_path}"
     target_key = f"barrier:{barrier.kind.value}"
+    target_digest = _sha256_text(target_key)
     evidence_refs = tuple(
         f"/api/task-runs/{record.run_id}/evidence/{item.evidence_id}"
         for item in record.evidence
@@ -161,6 +202,7 @@ def normalize_barrier_finding(record: TaskRunRecord) -> NormalizedFinding | None
         title=barrier.kind.value.replace("_", " "),
         page_key=page_key,
         target_key=target_key,
+        target_digest=target_digest,
         target_uncertain=False,
         wcag_criteria=(),
         source_run_id=record.run_id,
