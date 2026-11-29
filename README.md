@@ -4,7 +4,7 @@
 
 Senior Design project that helps UX and accessibility teams find potential usability barriers early by evaluating websites through synthetic accessibility needs (keyboard, screen-reader compatibility heuristics, low-vision reflow) and turning evidence into actionable reports.
 
-> **Scope:** Version **0.4.0** adds a **Scope Guard** and a **deterministic, persona-constrained task runner** that operates on offline synthetic fixtures only. It is **not** an autonomous AI browser agent (AI action selection is a later checkpoint), not a real screen reader, not WCAG certification, and not a simulation of people with disabilities — it is an accessibility-testing approximation. Generic scans are separate from task runs and only record persona selection as **configuration metadata**.
+> **Scope:** Version **0.5.0** adds an **opt-in AI planner** to the persona-constrained task runner from 0.4.0. Task runs still operate on offline synthetic fixtures only; the AI can only propose one step at a time, and the same persona policy, **Scope Guard** and independent verifier decide what runs and what the result is. Deterministic planning stays the default. This is not a real screen reader, not WCAG certification, and not a simulation of people with disabilities — it is an accessibility-testing approximation. Generic scans are separate from task runs and only record persona selection as **configuration metadata**.
 
 **Links**
 - Landing page: [ghodketejas.github.io/a11y-persona-tester](https://ghodketejas.github.io/a11y-persona-tester/)
@@ -69,20 +69,21 @@ cd synth-a11y
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Tests stay offline: empty Gemini key, temp SQLite DB, temp evidence dir, controlled HTML fixtures only. No live Gemini or external-site calls. URL/DNS safety tests use mocked resolvers (no live DNS).
+Tests stay offline: empty Gemini key, temp SQLite DB, temp evidence dir, controlled HTML fixtures only. No live Gemini or external-site calls: AI-planner tests use in-process test doubles and a mocked HTTP transport. URL/DNS safety tests use mocked resolvers (no live DNS).
 
-Reference result (Windows 10.0.26300, Python 3.13): **452 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant). One third-party deprecation warning from Starlette's `TestClient` is expected.
+Reference result (Windows 10.0.26300, Python 3.13): **745 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant). One third-party deprecation warning from Starlette's `TestClient` is expected.
 
-### Optional Gemini (summary + persona drafts)
+### Optional Gemini (summary, persona drafts, AI task planner)
 
 1. Copy `synth-a11y/.env.example` to `synth-a11y/.env`.
-2. Set `GEMINI_API_KEY` in that file (never commit `.env`).
+2. Set `GEMINI_API_KEY` in that file (never commit `.env`). Optional: `AGENT_GEMINI_MODEL` (a model for the AI task planner only; defaults to `GEMINI_MODEL`, then `gemini-2.5-flash`) and `AGENT_AI_DISABLED=1` (turns the AI planner off).
 3. Restart the server. The app loads `.env` on startup and does **not** override variables already set in your shell.
 
 Without a key:
-- Scans still work
+- Scans and deterministic task runs still work
 - AI summary returns `not_configured`
 - Persona generation returns `not_configured` (HTTP 503)
+- AI-planned task runs are refused with HTTP 503 before any browser starts; nothing is sent anywhere
 
 Evidence screenshots and page HTML are **not** sent to Gemini. Persona generation sends only a bounded requirements string plus the supported base-profile schema/vocabulary. Set `PERSONA_AI_DISABLED=1` to force-disable generation even if a key exists.
 
@@ -97,6 +98,7 @@ AI persona drafts are **never auto-activated** — accept them in the UI/API aft
 | Port 8000 in use | Stop the other process or choose another `--port` |
 | Private / localhost URL rejected | Expected — only public http(s) URLs or `demo://` fixtures |
 | AI summary / persona draft unavailable | Confirm `.env` under `synth-a11y/` and restart; or leave AI off |
+| AI planner option greyed out / HTTP 503 | Expected without a key; the dashboard shows the reason (`not_configured`, `disabled`, `misconfigured`) |
 | axe engine error | Ensure `synth-a11y/app/vendor/axe-core/axe.min.js` is present (vendored; no CDN) |
 
 ## Persona library & policy (since 0.3.0)
@@ -139,9 +141,9 @@ POST /api/policy/evaluate
 Expected: denied (`DENIED_ACTION_NOT_IN_PROFILE` / pointer forbidden).  
 `key_press` + `"key": "Tab"` on the same persona: allowed.
 
-## Task runs & Scope Guard (0.4.0)
+## Task runs & Scope Guard (since 0.4.0)
 
-A **task run** executes one catalog task as one persona against an offline synthetic fixture and records a trace. Planning is **scripted and deterministic** (no AI, no network). The browser is a contained Chromium page; the fixtures are served from memory at the synthetic origin `https://task-fixtures.invalid`.
+A **task run** executes one catalog task as one persona against an offline synthetic fixture and records a trace. By default the steps come from a **scripted, deterministic** planner (no AI, no network); from 0.5.0 an **AI planner** can be chosen per run instead (see [AI planner](#ai-planner-opt-in-050)). The browser is a contained Chromium page; the fixtures are served from memory at the synthetic origin `https://task-fixtures.invalid`.
 
 ### How a proposal is authorized
 
@@ -156,7 +158,7 @@ Every proposed action or observation goes through one executor path, in this ord
 7. Execute through the browser gateway, then verify the page is still inside scope.
 8. Append to the trace.
 
-The effective permission is the **intersection** of persona and scope: either layer can deny, and a denied proposal never reaches the browser. Success is **not** decided by the planner — a separate trusted probe re-reads the page and verifies the task's success conditions.
+The effective permission is the **intersection** of persona and scope: either layer can deny, and a denied proposal never reaches the browser. Success is **not** decided by the planner (scripted or AI) — a separate trusted probe re-reads the page and verifies the task's success conditions.
 
 ### Task catalog
 
@@ -170,9 +172,11 @@ Form values are synthetic sample text only. Never enter real personal data; the 
 
 ### Terminal statuses
 
-`success`, `accessibility_barrier` (only when a probe confirms it, with evidence), `not_observed` (neither success nor a barrier could be established, for example the requested fact is absent or the keyboard evidence was insufficient), `policy_denied` (persona lacks a required capability), `scope_denied`, `timeout`, `step_limit`, `execution_error`, `cancelled`.
+`success`, `accessibility_barrier` (only when a probe confirms it, with evidence), `not_observed` (neither success nor a barrier could be established, for example the requested fact is absent or the keyboard evidence was insufficient), `policy_denied` (persona lacks a required capability), `scope_denied`, `timeout`, `step_limit`, `execution_error`, `cancelled`, and for AI runs only `planner_error` (the AI planner stopped without a valid decision — never a site result).
 
-A persona that merely lacks a capability yields `policy_denied` — it is **never** reported as a site barrier or as success.
+A persona that merely lacks a capability yields `policy_denied` — it is **never** reported as a site barrier or as success. A verified success is decided before any planner claim is considered, and a planner's claim that a required step was blocked counts only when the trace shows a denial of an action the task type needs, attempted with the task's own keys or sample text and with no permitted alternative (or a Scope Guard pre-flight refusal on the required control itself).
+
+Information-retrieval answers must equal the reviewed value **and** be the value a permitted accessibility-tree observation pairs with the requested label; the same text appearing elsewhere on the page is not enough.
 
 Keyboard barriers need evidence that does not depend on how the planner sequenced its actions:
 
@@ -191,8 +195,8 @@ Anything short of that ends as `not_observed`.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/tasks` | Catalog with scope, limits and limitations |
-| POST | `/api/task-runs` | Body `{"task_id": "...", "persona_id": "..."}` only; 1 KiB cap; strict validation; one run at a time (429 if busy) |
+| GET | `/api/tasks` | Catalog with scope, limits, limitations and planner readiness (`planner_modes`) |
+| POST | `/api/task-runs` | Body `{"task_id": "...", "persona_id": "...", "planner_mode": "deterministic"}`; `planner_mode` is optional (`"ai"` opts in); nothing else is accepted; 1 KiB cap; one run at a time (429 if busy); AI without a ready provider → 503 |
 | GET | `/api/task-runs?limit=` | Recent runs (1–50) |
 | GET | `/api/task-runs/{run_id}` | Full record: outcome, counts, trace, evidence links |
 | GET | `/api/task-runs/{run_id}/evidence/{evidence_id}` | Screenshot PNG (`no-store`); requires the persona **and** scope to have permitted screenshots |
@@ -212,7 +216,7 @@ What is stored, where, and for how long:
 
 | Data | Location | Contents | Limits | Retention |
 |---|---|---|---|---|
-| Task-run record | `task_runs` table in the SQLite file named by `DATABASE_PATH` (default `./scan_results.db`) | Task, persona snapshot, effective scope, decisions, trace, outcome, counts. Typed text is stored only as a length (plus the value when it is one of the task's synthetic samples). No page HTML; observation summaries hold at most 300 characters of accessibility-tree text from the fixture. | 256 KiB per record; 200 trace events; ≤ 60 steps per run | **Kept until you delete it** |
+| Task-run record | `task_runs` table in the SQLite file named by `DATABASE_PATH` (default `./scan_results.db`) | Task, persona snapshot, effective scope, decisions, trace, outcome, counts, planner mode and (AI runs) sanitized planner diagnostics. Typed text is stored only as a length (plus the value when it is one of the task's synthetic samples). No page HTML, prompts or model replies; observation summaries hold at most 300 characters of accessibility-tree text from the fixture. | 256 KiB per record; 200 trace events; ≤ 60 steps per run | **Kept until you delete it** |
 | Screenshots | `EVIDENCE_DIR/<run_id>/<evidence_id>.png` (default `./evidence`) | Bounded PNG of the fixture page, only when the persona and the task scope both permit screenshots | ≤ 6 per run, ≤ 2.5 MB each | **Kept until you delete it** |
 
 There is **no automatic pruning or expiry**, and no API to delete a run. To remove stored task runs, stop the app and delete the database file and the evidence folder (or delete individual run folders). Both locations are gitignored and must never be committed. The evidence endpoint serves a screenshot only while the stored record shows that the persona *and* the scope permitted it, and only for ids that exist in that run's own record.
@@ -232,18 +236,86 @@ Task runs and the legacy scanner are for **local, single-user use** on `127.0.0.
 - **Legacy scanner (generic scans of public URLs).** Public-URL validation is stricter in 0.4.0 (IPv6 embeddings, numeric hosts, ports, userinfo, mixed DNS answers) but still has a DNS-rebinding time-of-check window, and page scripts on public sites are untrusted. Scan only sites you own or are authorized to test.
 - **Teardown is not time-bounded.** Browser and driver shutdown is shielded from cancellation (both task runs and the legacy scanner) but has no timeout, so a hung browser could keep a request open.
 - **One task run at a time.** A second request while a run is active gets HTTP 429.
+- **AI mode shares data with a third party.** Only the items listed under [AI planner](#ai-planner-opt-in-050) are sent, and only for runs where AI mode was explicitly chosen; the planner/executor boundary is in-process (see the AI planner limits).
 
-### Extending toward AI action selection (Checkpoint 6)
+## AI planner (opt-in, 0.5.0)
 
-A future planner should receive only a `PlannerHandle` and submit typed `ActionProposal`s to the same `TaskExecutor`. Audited properties of the current design:
+Checkpoint 6 lets a model plan task runs. The model can only **propose one step at a time**; the same executor, persona policy, Scope Guard and trusted verifier as a deterministic run decide what runs and what the result is. Deterministic planning stays the default, and AI mode never falls back to it silently.
 
-- The handle's public surface is exactly `act`, `persona_allows`, `task` and `persona`; `task` is a `PlannerTaskView` (id, type, objective, scope, strategy) without success conditions, barrier rules, fixture expectations, probe selectors or limits.
-- Nothing reachable through the public attributes of the handle, its results or its observations is a page, context, browser, gateway, executor, sandbox, probe or fixture-site object (tested).
-- `act` supplies the run id and sequence itself, and any unknown parameter (a URL, script or selector) makes the proposal invalid before any decision layer runs.
-- Success, barrier and denial outcomes come from the trusted verifier and the executor's own trace. A planner's claim that a step was blocked only counts when the trace holds a matching denial, and a claimed answer must match both the reviewed expected value and a permitted observation.
-- Keyboard barriers are judged from the executed trace and trusted element identity, so an arbitrary action sequence cannot manufacture one (adversarial sequences are tested). The element identity used for this is kept by the executor and is not part of the observations a planner receives.
+### Turning it on, and what is shared
 
-Limits of this boundary: it is an API boundary inside one Python process, not memory isolation. Planner *code* could still reach private attributes (for example `handle._executor`). Therefore AI model output must be treated purely as data (parse it into proposals; never `eval`/`exec` it or let it name code to run), and planners must stay in code that is reviewed like the rest of the app. Running the model client in a separate process would be a stronger boundary if Checkpoint 6 needs one.
+1. Configure `GEMINI_API_KEY` in `synth-a11y/.env` (see [Optional Gemini](#optional-gemini-summary-persona-drafts-ai-task-planner)) and restart.
+2. In **03 / TASK RUNS** choose **AI planner**, or send `"planner_mode": "ai"` to `POST /api/task-runs`.
+
+Without a key, or with `AGENT_AI_DISABLED=1` or an invalid model id, an AI request is refused with HTTP 503 (`AI_PLANNER_NOT_CONFIGURED`, `AI_PLANNER_DISABLED`, `AI_PLANNER_MISCONFIGURED`) before any browser starts. Deterministic runs never read the key or build a provider. `/api/health` and `/api/tasks` report readiness, never the key.
+
+| Sent to the provider (AI mode only) | Never sent |
+|---|---|
+| Task goal and user-visible details (destination label, the synthetic sample values with their field labels, or the requested fact label) | Task ids, fixture names or paths, expected results, the scripted strategy, success conditions, barrier rules |
+| The persona's effective permissions and remaining budgets | Probe selectors, element identities, trusted pre-flight facts, local paths |
+| Observations the executor returned after persona **and** scope approval: accessibility-tree text (link targets replaced by `[same-site page]` / `[other address]`) and focus readings | Screenshots (only their byte size), page HTML, real data, credentials, the API key (sent only as an HTTPS header) |
+
+Requests go only to the reviewed endpoint `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`; the model id must match `[a-z0-9][a-z0-9.-]{0,63}`, so configuration cannot redirect them. The request uses Gemini structured output (`responseMimeType` + `responseSchema`), no tools, thinking disabled, and one candidate. There is no fallback to another model or provider.
+
+### Trust boundary
+
+```
+model provider ──reply text──► strict parser (size, JSON, duplicate keys, finite protocol)
+                                  │ exactly one action, or a stop
+                                  ▼
+                   AI planner adapter (fixed reply-type → executor-action table)
+                                  │ typed proposal; PlannerHandle stamps run id + sequence
+                                  ▼
+  TaskExecutor: budget → persona policy → Scope Guard → pre-flight → gateway → containment → trace
+                                  │                                              │
+                                  ▼                                              ▼
+                 contained Chromium (offline fixture)            trusted verifier (independent probes)
+                                                                                 │
+                                                                                 ▼
+                                                        validated record (SQLite) + local evidence
+```
+
+Model output is data only. It is never evaluated or imported, never used as a selector, URL or script, and cannot call tools. The system prompt tells the model that page text is untrusted, but that is defense in depth: the parser and the executor gates hold even when a model obeys instructions injected into a page (tested with a test double that follows injected text on an inert synthetic page).
+
+### Reply protocol
+
+`{"kind": "action", "action": "key_press", "key": "Tab"}`, `text_entry` (`text`), `viewport_configure` (`viewport_width` only), `observe_aria_snapshot`, `observe_focus_state`, `observe_screenshot`, or `{"kind": "stop", "stop_reason": "...", "answer": "..."}` with `answer` only for `answer_found`. Rejected before anything runs: extra or unknown fields, nulls, nested objects, duplicate keys, NaN/Infinity, wrong types (`"320"`, `true`), out-of-range values, unsupported actions (pointer, DOM, scroll, zoom, navigation), unknown keys or stop reasons, action+stop mixtures, fenced or trailing text, replies over 2 KB. A model cannot supply a run id, sequence, persona, scope, budget, URL, selector or success flag. An optional one-line `rationale` is length-checked and then discarded.
+
+### Budgets and endings
+
+The 0.4.0 task limits are unchanged and include provider latency: 20 s elapsed per run, 40 steps, 25 interactions, 30 observations, 4 denied attempts. Provider limits only add to them: 30 calls; per decision one retry for a transient error and one repair for an invalid reply (2 retries and 3 repairs per run at most); 10 s per call, cut to the run's remaining time; 32 KB requests; 256 output tokens; 64 KB responses. Each request carries the last 12 steps (only the newest two accessibility-tree texts in full, older ones marked as omitted) plus a cumulative `run_summary`, so pruning never erases progress. A planner that repeats an identical step three times, or learns nothing new for 12 steps, is stopped; ordinary Tab-and-read traversals and typing different sample values do not trigger this.
+
+| How the run ends | Status |
+|---|---|
+| The model stops | normal verification: `success`, `accessibility_barrier`, `policy_denied` / `scope_denied`, or `not_observed` |
+| Provider error, invalid replies after the repair, call budget, no progress | `planner_error` with a stable code (for example `PROVIDER_RATE_LIMITED`, `PLANNER_INVALID_OUTPUT`, `PLANNER_NO_PROGRESS`) |
+| The run's own time runs out while planning | `timeout` (`PLANNER_TIME_LIMIT`) |
+| Executor budget, containment or browser failure | as in 0.4.0 (`step_limit`, `scope_denied`, `timeout`, `execution_error`) |
+| Cancellation during a provider call or an action | `cancelled`, recorded once; an action still in flight is never reported as done (a cancellation that arrives while the record is being saved takes effect after the complete record is written) |
+
+A planner failure is never a website result, and it is terminal: a run whose planner did not finish is not reported as success or as a barrier, even if the page happened to reach the goal state.
+
+### Stored AI metadata
+
+Task-run schema **1.1** is additive: `planner_mode` (`deterministic` or `ai`) and, for AI runs only, `agent`: provider and model labels, provenance (`live_provider`, or `injected_test_double` for in-process test doubles and mocked transports), how the planner ended, the model's stop claim (shown as advisory), counts of calls, retries, repairs, rejected replies, provider errors and interrupted calls, provider-reported token usage (null when not reported; not a cost figure) and the budget in force. Prompts, planner inputs, raw replies, rationales, headers, keys and reasoning text are never stored. Schema 1.0 records from 0.4.0 still load and display as deterministic runs. As before, records are validated on write and on every read; AI metadata that does not add up (for example calls that do not match decisions, or AI metadata on a deterministic run) makes the row count as absent.
+
+### What the tests show — and what they do not
+
+Automated tests never call a live provider. AI-mode tests use test doubles (`synth-a11y/tests/ai_fakes.py`, not reachable through the API) and the real Gemini adapter on a mocked HTTP transport. Across the 21 task × persona combinations, a rule-based test double reaches the same verified statuses as the deterministic planner; on three test-only layout variants (reordered form fields, a relabelled submit button, a renamed link) it completes the task where the scripted recipe ends `not_observed`. This shows the integration and the guards work. **It does not measure what a real model can do**, and live Gemini behaviour, accuracy and cost have **not** been verified.
+
+### Limits of the AI planner
+
+- The boundary between planner code and the executor is an API boundary inside one Python process, not memory isolation or a sandbox against malicious Python. The untrusted part is the model's output, which is handled purely as data; planner code is reviewed like the rest of the app.
+- Reviewed offline fixtures only. The AI planner does not make external sites safe to automate, and external task runs are still refused.
+- Provider latency counts toward the 20 s run budget, so slow live responses can end a run as `timeout`.
+- Not in 0.5.0: comparison reporting (Checkpoint 7), evaluation (Checkpoint 8) and deployment.
+
+### Planner boundary (audited, applies to both planners)
+
+- The handle's public surface is exactly `act`, `persona_allows`, `task` and `persona`. The AI planner builds its model input from a whitelisted brief, not from the full task definition.
+- Nothing reachable through the public attributes of the handle, its results or its observations is a page, context, browser, gateway, executor, sandbox, probe or fixture-site object (tested), and the agent package imports nothing from the browser, executor, storage or database layers (tested).
+- `act` supplies the run id and sequence itself; any unknown parameter makes a proposal invalid before any decision layer runs.
+- Keyboard barriers are judged from the executed trace and trusted element identity, so an arbitrary action sequence cannot manufacture one (adversarial sequences are tested).
 
 ## Accessibility engine (unchanged core from 0.2.0)
 
@@ -259,7 +331,7 @@ Limits of this boundary: it is an API boundary inside one Python process, not me
 README.md                 Project overview (this file)
 .gitignore                Ignore rules for local/private files
 docs/                     GitHub Pages landing site
-synth-a11y/               App (FastAPI, Playwright, personas, task runner + Scope Guard, axe vendor, dashboard, tests)
+synth-a11y/               App (FastAPI, Playwright, personas, task runner + Scope Guard, opt-in AI planner, axe vendor, dashboard, tests)
 synth-a11y/THIRD_PARTY_NOTICES.txt
 ```
 
@@ -269,6 +341,7 @@ synth-a11y/THIRD_PARTY_NOTICES.txt
 - Structured persona library with policy validation
 - Optional constrained AI persona **drafts** (review before use)
 - Deterministic persona-constrained task runs on offline fixtures (navigation, synthetic form, information retrieval) with Scope Guard, independent verification, and stored traces
+- Opt-in AI planner for the same task runs (provider-agnostic interface, Gemini adapter, strict one-step protocol, bounded budgets, `planner_error` status, sanitized diagnostics); live model behaviour not yet verified
 - Keyboard Tab/Shift+Tab probes and fixture activation checks
 - Narrow-viewport overflow checks (640px and 320px)
 - SQLite scan history + persona library + task-run persistence + JSON download + local evidence

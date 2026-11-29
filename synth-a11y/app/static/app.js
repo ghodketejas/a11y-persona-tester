@@ -330,7 +330,7 @@
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   });
-  // ---- Deterministic task runs (offline fixtures only) -------------------------
+  // ---- Task runs (offline fixtures only; deterministic or opt-in AI planner) -----
   const TASK_STATUS_LABELS = {
     success: 'Success (verified)',
     accessibility_barrier: 'Accessibility barrier observed',
@@ -341,8 +341,10 @@
     step_limit: 'Step limit reached',
     execution_error: 'Execution error',
     cancelled: 'Cancelled',
+    planner_error: 'Stopped: AI planner error (not a site result)',
   };
   let taskCatalog = [];
+  let plannerModes = null;
   const taskStatusEl = byId('task-status');
   function setTaskStatus(message, error=false) {
     taskStatusEl.textContent = message;
@@ -381,15 +383,57 @@
       + `<div><dt>Success criterion</dt><dd>${escapeHtml(task.success_criterion.join(' '))}</dd></div></dl>`
       + `<p class="task-desc">Effective actions are the intersection of persona and scope; both layers decide every action. Fixture design note: ${escapeHtml(task.fixture_design_expectation.note)} (${escapeHtml(task.fixture_design_expectation.caution)})</p>`;
   }
+  function aiRadio() {
+    return document.querySelector('input[name="planner-mode"][value="ai"]');
+  }
+  function selectedPlannerMode() {
+    const checked = document.querySelector('input[name="planner-mode"]:checked');
+    return checked && checked.value === 'ai' ? 'ai' : 'deterministic';
+  }
+  function renderPlannerStatus() {
+    const el = byId('planner-status');
+    const radio = aiRadio();
+    if (!el || !radio) return;
+    const ai = plannerModes && plannerModes.ai;
+    const ready = !!ai && ai.status === 'ready';
+    radio.disabled = !ready;
+    if (!ready && radio.checked) {
+      document.querySelector('input[name="planner-mode"][value="deterministic"]').checked = true;
+    }
+    el.textContent = ready
+      ? `AI planner ready: ${ai.provider} model ${ai.model}. Choosing it sends permitted synthetic observations to that provider for this run only.`
+      : `AI planner unavailable (${ai ? ai.status : 'unknown'}). ${ai && ai.instructions ? ai.instructions : ''} Deterministic runs are unaffected.`;
+  }
   async function loadTaskCatalog() {
     try {
       const data = await jsonFetch('/api/tasks');
       taskCatalog = data.tasks || [];
+      plannerModes = data.planner_modes || null;
       byId('task-select').innerHTML = taskCatalog.map(t => `<option value="${escapeHtml(t.task_id)}">${escapeHtml(t.title)}</option>`).join('');
       renderTaskScope();
+      renderPlannerStatus();
     } catch (e) {
       setTaskStatus('Could not load the task catalog: ' + e.message, true);
     }
+  }
+  function renderAgentSummary(run) {
+    const agent = run.agent;
+    if (run.planner_mode !== 'ai' || !agent) {
+      return '<p class="task-desc"><strong>Planner:</strong> deterministic (scripted). No data was sent to any model provider.</p>';
+    }
+    const source = agent.provenance === 'live_provider' ? 'live provider' : 'injected test double (not a live model)';
+    const u = agent.usage || {};
+    const usage = u.reported_calls
+      ? `${escapeHtml(String(u.input_tokens ?? 'n/a'))} in / ${escapeHtml(String(u.output_tokens ?? 'n/a'))} out / ${escapeHtml(String(u.total_tokens ?? 'n/a'))} total (provider-reported, not a cost figure)`
+      : 'not reported by the provider';
+    const claim = agent.model_stop_claim
+      ? `<p class="task-desc">Model's stop claim (advisory, not used as the result): <code>${escapeHtml(agent.model_stop_claim)}</code></p>` : '';
+    const rejected = (agent.rejected_reply_codes || []).length
+      ? ` Rejected replies: ${escapeHtml(agent.rejected_reply_codes.join(', '))}.` : '';
+    return `<div class="agent-summary"><p class="task-desc"><strong>Planner:</strong> AI · ${escapeHtml(agent.provider)} · model ${escapeHtml(agent.model)} · ${escapeHtml(source)}</p>`
+      + `<p class="task-desc">Provider calls: ${escapeHtml(String(agent.provider_calls))} (validated actions ${escapeHtml(String(agent.action_decisions))}, stops ${escapeHtml(String(agent.stop_decisions))}, retries ${escapeHtml(String(agent.transient_retries))}, repairs ${escapeHtml(String(agent.repair_attempts))}, invalid replies ${escapeHtml(String(agent.invalid_replies))}, provider errors ${escapeHtml(String(agent.provider_errors))}).${rejected}</p>`
+      + `<p class="task-desc">Planner ended: <code>${escapeHtml(agent.end_reason)}</code> (${escapeHtml(agent.end_reason_code)}) · token usage: ${usage}</p>${claim}`
+      + `<p class="task-desc">Shared with the provider: ${escapeHtml(agent.data_shared)}. Screenshots shared: no.</p></div>`;
   }
   function renderTraceEvent(ev) {
     const params = Object.keys(ev.parameters || {}).length ? ` <code>${escapeHtml(JSON.stringify(ev.parameters))}</code>` : '';
@@ -423,6 +467,7 @@
       + `<div class="panel-heading"><h3>${escapeHtml(run.task.title)}</h3>${taskPill(o.status)}</div>`
       + `<p>${escapeHtml(o.summary)} <span class="tiny-muted">(${escapeHtml(o.reason_code)})</span></p>`
       + `<p class="task-desc">Persona: <strong>${escapeHtml(run.persona.profile.display_name)}</strong> · ${escapeHtml(String(c.total_steps))} step(s): ${escapeHtml(String(c.interactions))} interaction(s), ${escapeHtml(String(c.observations))} observation(s), ${escapeHtml(String(c.denied_attempts))} denied · ${escapeHtml(String(c.elapsed_ms))} ms</p>`
+      + renderAgentSummary(run)
       + barrier + restrictions
       + `<h4>Expected vs observed</h4><p class="task-desc">${escapeHtml((o.expected_criteria || []).join(' '))}</p><ul class="task-list">${conditions}</ul>${observedHtml}`
       + `<details open class="trace-details"><summary>Action trace (${escapeHtml(String((run.trace || []).length))} events)</summary><ol class="trace-list">${trace}</ol></details>`
@@ -435,7 +480,7 @@
       const data = await jsonFetch('/api/task-runs?limit=20');
       const runs = data.runs || [];
       if (!runs.length) { el.innerHTML = '<p class="empty-copy">No task runs yet.</p>'; return; }
-      el.innerHTML = runs.map(r => `<button class="history-row" data-run="${escapeHtml(r.run_id)}" type="button"><span class="history-info"><span class="history-url">${escapeHtml(r.task_title)}</span><span class="history-date">${escapeHtml(r.persona_id)} · ${escapeHtml(new Date(r.created_at).toLocaleString())}</span></span><span class="history-count">${escapeHtml(taskStatusLabel(r.status))} · ${escapeHtml(String(r.action_count))} action(s) ↗</span></button>`).join('');
+      el.innerHTML = runs.map(r => `<button class="history-row" data-run="${escapeHtml(r.run_id)}" type="button"><span class="history-info"><span class="history-url">${escapeHtml(r.task_title)}</span><span class="history-date">${escapeHtml(r.persona_id)} · ${escapeHtml(r.planner_mode === 'ai' ? 'AI planner' : 'scripted')} · ${escapeHtml(new Date(r.created_at).toLocaleString())}</span></span><span class="history-count">${escapeHtml(taskStatusLabel(r.status))} · ${escapeHtml(String(r.action_count))} action(s) ↗</span></button>`).join('');
       el.querySelectorAll('button[data-run]').forEach(b => b.addEventListener('click', async () => {
         try {
           renderTaskRun(await jsonFetch('/api/task-runs/' + encodeURIComponent(b.dataset.run)));
@@ -452,15 +497,18 @@
     taskForm.addEventListener('submit', async e => {
       e.preventDefault();
       const btn = byId('task-run-btn');
+      const plannerMode = selectedPlannerMode();
       btn.disabled = true;
       btn.querySelector('span').textContent = 'Running task…';
-      setTaskStatus('Running the scripted task on the offline fixture. This takes a few seconds.');
+      setTaskStatus(plannerMode === 'ai'
+        ? 'Running the task with the AI planner on the offline fixture. Each step is checked before it runs; this can take longer.'
+        : 'Running the scripted task on the offline fixture. This takes a few seconds.');
       try {
-        // Only identifiers are sent; scope, limits and capabilities are server-side.
+        // Only identifiers and the explicit planner choice are sent; scope, limits and capabilities are server-side.
         const run = await jsonFetch('/api/task-runs', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({task_id: byId('task-select').value, persona_id: byId('task-persona').value}),
+          body: JSON.stringify({task_id: byId('task-select').value, persona_id: byId('task-persona').value, planner_mode: plannerMode}),
         });
         renderTaskRun(run);
         setTaskStatus(`Finished: ${taskStatusLabel(run.outcome.status)}.`);

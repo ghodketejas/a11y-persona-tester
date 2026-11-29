@@ -137,9 +137,23 @@ class _Approval:
 class _ScopeBlocked(Exception):
     """Raised by trusted pre-flight checks before an effectful call."""
 
-    def __init__(self, decision: GuardDecision) -> None:
+    def __init__(self, decision: GuardDecision, element_index: int | None = None) -> None:
         super().__init__(decision.reason_code)
         self.decision = decision
+        self.element_index = element_index
+
+
+@dataclass(frozen=True)
+class PreflightDenial:
+    """Which element held focus when the Scope Guard pre-flight refused an Enter/Space or text entry.
+
+    Trusted, kept for verification only (to tie a claimed "required step blocked"
+    to the required control), never shown to a planner.
+    """
+
+    sequence: int
+    action: ActionType
+    element_index: int | None
 
 
 @dataclass(frozen=True)
@@ -199,6 +213,7 @@ class TaskExecutor:
         self._observed: list[ObservedText] = []
         self._focus_states: list[tuple[int, dict]] = []
         self._activations: list[ActivationRecord] = []
+        self._preflight_denials: list[PreflightDenial] = []
         self._evidence: list[EvidenceReference] = []
         self._counts = {"interactions": 0, "observations": 0, "denied": 0, "network": 0}
         self._terminal: TerminalStatus | None = None
@@ -242,6 +257,18 @@ class TaskExecutor:
     @property
     def activations(self) -> tuple[ActivationRecord, ...]:
         return tuple(self._activations)
+
+    @property
+    def preflight_denials(self) -> tuple[PreflightDenial, ...]:
+        return tuple(self._preflight_denials)
+
+    @property
+    def persona_snapshot(self) -> PersonaSnapshot:
+        return self._persona
+
+    @property
+    def limits(self):
+        return self._limits
 
     def elapsed_seconds(self) -> float:
         return max(0.0, self._clock() - self._started)
@@ -393,7 +420,11 @@ class TaskExecutor:
                 ExecutionOutcome.DENIED_BY_SCOPE, blocked.decision.reason_code,
                 persona=persona, scope=blocked.decision.to_summary(),
             )
-            return self._finish_rejection(snapshot, verdict, began)
+            result = self._finish_rejection(snapshot, verdict, began)
+            self._preflight_denials.append(
+                PreflightDenial(result.sequence, snapshot.action, blocked.element_index)
+            )
+            return result
         except (asyncio.TimeoutError, PlaywrightTimeout):
             return self._finish_failure(snapshot, began, persona, scope, TerminalStatus.TIMEOUT,
                                         ExecutionOutcome.TIMED_OUT, REASON_OPERATION_TIMEOUT)
@@ -528,7 +559,7 @@ class TaskExecutor:
             facts = await self._gateway.read_activation_facts()
             decision = authorize_activation(self._scope, key, facts)
             if not decision.allowed:
-                raise _ScopeBlocked(decision)
+                raise _ScopeBlocked(decision, facts.element_index)
         await self._gateway.press_key(key)
         if key in _ACTIVATION_KEYS:
             await self._gateway.settle_after_interaction()
@@ -539,7 +570,7 @@ class TaskExecutor:
         facts = await self._gateway.read_activation_facts()
         decision = authorize_text_target(facts)
         if not decision.allowed:
-            raise _ScopeBlocked(decision)
+            raise _ScopeBlocked(decision, facts.element_index)
         await self._gateway.type_text(snapshot.text)
         return _Performed(summary=f"Typed {len(snapshot.text)} synthetic characters")
 

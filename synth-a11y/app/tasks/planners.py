@@ -12,7 +12,6 @@ CP6 note: an AI proposer would implement the same ``PlannerHandle`` contract
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from enum import Enum
 
@@ -28,11 +27,10 @@ from .models import (
     RetrievalStrategy,
     TaskDefinition,
 )  # noqa: F401 - strategy types document the expected attribute shapes
+from .observations import extract_labeled_value
 
 MAX_TABS_PER_TARGET = 15
 _ACTIVATION_KEYS = (AllowedKey.ENTER, AllowedKey.SPACE)
-_TERM_LINE = re.compile(r"^\s*-\s*term:\s*(.+?)\s*$")
-_DEFINITION_LINE = re.compile(r"^\s*-\s*definition:\s*(.+?)\s*$")
 
 
 class StopReason(str, Enum):
@@ -228,30 +226,6 @@ async def run_retrieval_plan(handle: PlannerHandle) -> PlannerReport:
     if value is None:
         return PlannerReport(StopReason.FACT_NOT_FOUND)
     return PlannerReport(StopReason.COMPLETED, claimed_answer=value)
-
-
-def extract_labeled_value(snapshot_text: str, label: str) -> str | None:
-    """Value of the ``definition`` that follows ``term: <label>`` in an aria snapshot."""
-    lines = snapshot_text.splitlines()
-    for index, line in enumerate(lines):
-        term = _TERM_LINE.match(line)
-        if term and _names_match(_strip_quotes(term.group(1)), label):
-            return _next_definition(lines[index + 1:])
-    return None
-
-
-def _next_definition(lines: list[str]) -> str | None:
-    for line in lines[:3]:
-        definition = _DEFINITION_LINE.match(line)
-        if definition:
-            return _strip_quotes(definition.group(1))
-    return None
-
-
-def _strip_quotes(value: str) -> str:
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
-        return value[1:-1]
-    return value
 
 
 PLANNERS = {
