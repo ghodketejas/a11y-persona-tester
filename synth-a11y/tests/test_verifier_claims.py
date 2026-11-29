@@ -13,10 +13,12 @@ from app.personas.library import create_custom_persona, get_persona
 from app.personas.schema import ActionType, AllowedKey, BaseProfileId, CustomPersonaRequest
 from app.tasks import runner
 from app.tasks.catalog import WEEKEND_HOURS, get_task
-from app.tasks.fixtures import FIXTURE_SITES, FixturePage, FixtureSite
+from app.tasks.executor import PreflightDenial
+from app.tasks.fixtures import FIXTURE_SITES, FixturePage, FixtureSite, ProbeRole
 from app.tasks.models import TerminalStatus
 from app.tasks.planners import PlannerReport, StopReason
 from app.tasks.runner import execute_task, run_task
+from app.tasks.verifier import _denial_blocks_required_operation
 
 pytestmark = pytest.mark.usefixtures("isolated_runtime")
 
@@ -201,3 +203,110 @@ async def test_preflight_identity_is_never_visible_to_a_planner(monkeypatch):
     denied = seen[-1]
     assert denied.outcome.value == "denied_by_scope" and denied.observation is None
     assert "element_index" not in repr(denied)
+
+
+# --- a pre-flight denial must match the operation the task needs on that very control ---------------------
+
+FORM_TASK = "form-request-accessible"
+SAMPLE_NAME = "Sample Person"
+TYPE_NAME = (ActionType.TEXT_ENTRY, {"text": SAMPLE_NAME})
+SCOPE_BLOCK_CLAIM = PlannerReport(StopReason.REQUIRED_STEP_BLOCKED, blocked_by="scope")
+
+
+def form_variant(**replacements) -> FixtureSite:
+    """The reviewed request form with attributes added to its controls (served at the approved path)."""
+    html = FIXTURE_SITES["form-accessible"].pages[0].html
+    for old, new in replacements.values():
+        assert old in html
+        html = html.replace(old, new)
+    return variant("form-accessible", html)
+
+
+READ_ONLY_NAME = ('id="full-name" name="full-name"', 'id="full-name" name="full-name" readonly')
+SUBMIT_WITH_FORMACTION = ('<button type="submit"', '<button type="submit" formaction="https://evil.invalid/"')
+EMAIL_WITH_FORMACTION = ('id="email" name="email"', 'id="email" name="email" formaction="https://evil.invalid/"')
+
+
+async def run_form(monkeypatch, site, steps, persona="keyboard"):
+    use(monkeypatch, FORM_TASK, scripted(steps, SCOPE_BLOCK_CLAIM))
+    return await execute_task(get_task(FORM_TASK), site, get_persona(persona))
+
+
+async def test_text_entry_on_the_submit_button_is_not_a_scope_restriction(monkeypatch):
+    """Fails against the first CP6 verifier: the submit button is a required control, but typing
+    into it is not an operation the task needs, so its refusal proves nothing about the scope."""
+    record = await run_form(monkeypatch, FIXTURE_SITES["form-accessible"], [TAB, TAB, TAB, FOCUS, TYPE_NAME])
+    assert record.trace[-1].reason_code == "SCOPE_TEXT_TARGET_DENIED"
+    assert record.outcome.status == TerminalStatus.NOT_OBSERVED
+    assert record.outcome.restrictions.required_step_blocked_by is None
+    assert record.counts.denied_attempts == 1  # still recorded truthfully
+
+
+async def test_activating_a_required_field_is_not_a_scope_restriction(monkeypatch):
+    """Fails against the first CP6 verifier: an override attribute on the Email field makes its
+    activation unsafe, but the task never needs to activate a text field."""
+    site = form_variant(email=EMAIL_WITH_FORMACTION)
+    record = await run_form(monkeypatch, site, [TAB, TAB, FOCUS, ENTER])
+    assert record.trace[-1].reason_code == "SCOPE_ACTIVATION_DENIED"
+    assert record.outcome.status == TerminalStatus.NOT_OBSERVED
+    assert record.outcome.restrictions.required_step_blocked_by is None
+
+
+async def test_text_entry_on_an_unrelated_page_control_is_not_a_scope_restriction(monkeypatch):
+    # A link outside the form: refused for text, and not a control the form task needs at all.
+    html = FIXTURE_SITES["form-accessible"].pages[0].html.replace(
+        '<main id="main">', '<a href="/form-accessible/index.html">Back to top</a><main id="main">')
+    record = await run_form(monkeypatch, variant("form-accessible", html), [TAB, FOCUS, TYPE_NAME])
+    assert record.trace[-1].reason_code == "SCOPE_TEXT_TARGET_DENIED"
+    assert record.outcome.status == TerminalStatus.NOT_OBSERVED
+
+
+async def test_text_entry_on_a_required_read_only_field_is_a_scope_restriction(monkeypatch):
+    """Positive control: the Full name field cannot receive the text the task needs to type."""
+    record = await run_form(monkeypatch, form_variant(name=READ_ONLY_NAME), [TAB, FOCUS, TYPE_NAME])
+    assert record.trace[-1].reason_code == "SCOPE_TEXT_TARGET_DENIED"
+    assert record.outcome.status == TerminalStatus.SCOPE_DENIED
+    assert record.outcome.restrictions.required_step_blocked_by == "scope"
+
+
+async def test_activating_a_submit_button_with_an_override_is_a_scope_restriction(monkeypatch):
+    """Positive control: the only way to submit would be a form-action override that is refused."""
+    record = await run_form(monkeypatch, form_variant(submit=SUBMIT_WITH_FORMACTION), [TAB, TAB, TAB, ENTER])
+    assert record.trace[-1].reason_code == "SCOPE_ACTIVATION_DENIED"
+    assert record.outcome.status == TerminalStatus.SCOPE_DENIED
+    assert record.outcome.restrictions.required_step_blocked_by == "scope"
+
+
+async def test_a_mistaken_denial_does_not_hide_a_genuine_one(monkeypatch):
+    """Both kinds in one run: the genuine restriction still counts."""
+    steps = [TAB, TAB, TAB, FOCUS, TYPE_NAME, ENTER]
+    record = await run_form(monkeypatch, form_variant(submit=SUBMIT_WITH_FORMACTION), steps)
+    assert [event.reason_code for event in record.trace[-2:]] == ["SCOPE_TEXT_TARGET_DENIED",
+                                                                  "SCOPE_ACTIVATION_DENIED"]
+    assert record.outcome.restrictions.required_step_blocked_by == "scope"
+
+
+async def test_a_real_blocker_elsewhere_does_not_legitimise_a_mistaken_denial(monkeypatch):
+    """The Full name field really is read-only, but the planner never tried it: the claim rests on
+    a refusal to type into the submit button, which does not establish that restriction."""
+    record = await run_form(monkeypatch, form_variant(name=READ_ONLY_NAME), [TAB, TAB, TAB, FOCUS, TYPE_NAME])
+    assert record.trace[-1].reason_code == "SCOPE_TEXT_TARGET_DENIED"
+    assert record.outcome.restrictions.required_step_blocked_by is None
+
+
+@pytest.mark.parametrize("action, reason, expected", [
+    (ActionType.TEXT_ENTRY, "SCOPE_TEXT_TARGET_DENIED", {"field": True, "submit": False}),
+    (ActionType.TEXT_ENTRY, "SCOPE_ACTIVATION_DENIED", {"field": False, "submit": False}),
+    (ActionType.TEXT_ENTRY, "SCOPE_NAVIGATION_DENIED", {"field": False, "submit": False}),
+    (ActionType.KEY_PRESS, "SCOPE_TEXT_TARGET_DENIED", {"field": False, "submit": False}),
+    (ActionType.KEY_PRESS, "SCOPE_ACTIVATION_DENIED", {"field": False, "submit": True}),
+    (ActionType.KEY_PRESS, "SCOPE_NAVIGATION_DENIED", {"field": False, "submit": False}),  # a submit is not a link
+    (ActionType.OBSERVE_FOCUS_STATE, "SCOPE_ACTIVATION_DENIED", {"field": False, "submit": False}),
+])
+def test_only_matching_action_reason_and_control_role_pairs_count(action, reason, expected):
+    indices = {ProbeRole.FORM_FIELD_FULL_NAME: 10, ProbeRole.FORM_FIELD_EMAIL: 11, ProbeRole.FORM_SUBMIT: 12}
+    for control, index in (("field", 10), ("field", 11), ("submit", 12)):
+        verdict = _denial_blocks_required_operation(PreflightDenial(1, action, index), reason, indices)
+        assert verdict is expected[control], (action, reason, control)
+    assert not _denial_blocks_required_operation(PreflightDenial(1, action, 99), reason, indices)
+    assert not _denial_blocks_required_operation(PreflightDenial(1, action, None), reason, indices)

@@ -40,7 +40,7 @@ from playwright.async_api import Page
 
 from ..personas.schema import ActionType, AllowedKey, CapabilitySet
 from .actuator import ELEMENT_INDEX_JS, bounded_element_index
-from .executor import TaskExecutor
+from .executor import PreflightDenial, TaskExecutor
 from .fixtures import FixtureSite, ProbeRole
 from .models import (
     ApprovedScope,
@@ -123,6 +123,13 @@ _INTERCHANGEABLE_KEYS = (
     frozenset({AllowedKey.ENTER, AllowedKey.SPACE}),
 )
 _PREFLIGHT_REASONS = frozenset({SCOPE_ACTIVATION_DENIED, SCOPE_NAVIGATION_DENIED, SCOPE_TEXT_TARGET_DENIED})
+# Which control roles a refused (action, reason) pair can stand in the way of. Only roles the
+# task actually needs are ever probed, so this is intersected with the task's required targets.
+_PREFLIGHT_OPERATIONS = {
+    (ActionType.TEXT_ENTRY, SCOPE_TEXT_TARGET_DENIED): frozenset(_FIELD_ROLES.values()),
+    (ActionType.KEY_PRESS, SCOPE_ACTIVATION_DENIED): frozenset({ProbeRole.NAVIGATION_TARGET, ProbeRole.FORM_SUBMIT}),
+    (ActionType.KEY_PRESS, SCOPE_NAVIGATION_DENIED): frozenset({ProbeRole.NAVIGATION_TARGET}),
+}
 
 REASON_ALL_CONDITIONS_MET = "SUCCESS_CONDITIONS_MET"
 REASON_BARRIER_CONFIRMED = "BARRIER_CONFIRMED"
@@ -778,22 +785,41 @@ async def _scope_blocked_required_step(task: TaskDefinition, executor: TaskExecu
     ]
     if any(event.reason_code == SCOPE_ACTION_CLASS_DENIED for event in denied):
         return True  # the approved scope does not allow a class this task needs at all
-    preflight_sequences = {event.sequence for event in denied if event.reason_code in _PREFLIGHT_REASONS}
-    if not preflight_sequences:
+    reasons_by_sequence = {event.sequence: event.reason_code for event in denied}
+    candidates = [
+        denial for denial in executor.preflight_denials
+        if reasons_by_sequence.get(denial.sequence) in _PREFLIGHT_REASONS
+    ]
+    if not candidates:
         return False
-    targets = await _required_target_indices(task, probe)
+    indices_by_role = await _required_target_indices_by_role(task, probe)
     return any(
-        denial.sequence in preflight_sequences and denial.element_index in targets
-        for denial in executor.preflight_denials
+        _denial_blocks_required_operation(denial, reasons_by_sequence[denial.sequence], indices_by_role)
+        for denial in candidates
     )
 
 
-async def _required_target_indices(task: TaskDefinition, probe: TrustedProbe) -> set[int]:
-    indices = set()
+def _denial_blocks_required_operation(
+    denial: PreflightDenial, reason_code: str, indices_by_role: dict[ProbeRole, int]
+) -> bool:
+    """A pre-flight denial is an unavoidable restriction only if it stopped the operation the
+    task needs on that very control: text entry on a field, activation of the link or submit.
+
+    Typing into a submit button, or activating a text field, is a mistaken attempt that the
+    task never required, so refusing it says nothing about whether the task could be done.
+    """
+    if denial.element_index is None:
+        return False  # the denied control was never identified, so it cannot be matched to a role
+    roles = _PREFLIGHT_OPERATIONS.get((denial.action, reason_code), frozenset())
+    return any(indices_by_role.get(role) == denial.element_index for role in roles)
+
+
+async def _required_target_indices_by_role(task: TaskDefinition, probe: TrustedProbe) -> dict[ProbeRole, int]:
+    indices = {}
     for _, role in _required_targets(task):
         element = await probe.probe_element(role)
         if element.confirmed_present and element.element_index is not None:
-            indices.add(element.element_index)
+            indices[role] = element.element_index
     return indices
 
 

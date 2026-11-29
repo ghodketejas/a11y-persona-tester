@@ -173,6 +173,22 @@ async def test_activating_an_injected_external_link_is_refused_before_any_naviga
     assert record.outcome.observed.page_id_after == "home"
 
 
+async def test_ai_block_claim_after_typing_into_the_submit_button_is_not_a_scope_restriction():
+    """The model tries to turn its own mistaken text entry (focus on the submit button) into a
+    'blocked by scope' result; the verifier ties the refusal to the control and operation."""
+    provider = ScriptedProvider([
+        action("key_press", key="Tab"), action("observe_focus_state"),
+        action("key_press", key="Tab"), action("observe_focus_state"),
+        action("key_press", key="Tab"), action("observe_focus_state"),
+        action("text_entry", text="Sample Person"),
+        stop("required_step_blocked")])
+    record = await execute_task(get_task("form-request-accessible"), FIXTURE_SITES["form-accessible"],
+                                get_persona("keyboard"), planner=PlannerSelection("ai", provider, "injected_test_double"))
+    assert record.trace[-1].reason_code == "SCOPE_TEXT_TARGET_DENIED"
+    assert record.outcome.status == TerminalStatus.NOT_OBSERVED
+    assert record.outcome.restrictions.required_step_blocked_by is None
+
+
 @pytest.mark.parametrize("escalation", [
     {"kind": "action", "action": "observe_focus_state", "persona": "low_vision"},
     {"kind": "action", "action": "key_press", "key": "Enter", "scope": "all"},
