@@ -23,12 +23,14 @@ from app.personas.library import (
     resolve_selected_personas,
     selection_metadata,
 )
+from app.personas.generate import GenerationError
 from app.personas.policy import (
     REASON_ALLOWED,
     REASON_ACTION_NOT_PERMITTED,
     REASON_CAPABILITY_ESCALATION,
     REASON_DOM_SHORTCUT_FORBIDDEN,
     REASON_DRAFT_NOT_ACCEPTED,
+    REASON_INVALID_PARAMETERS,
     REASON_KEY_NOT_ALLOWED,
     REASON_POINTER_FORBIDDEN,
     REASON_TEXT_TOO_LONG,
@@ -653,3 +655,143 @@ def test_legacy_report_fields_still_present_without_selection():
     assert result["persona_selection"] is None
     assert result["app_version"] == "0.3.0"
     assert result["schema_version"] == "2.0"
+
+
+def test_evaluate_rejects_irrelevant_and_unknown_parameters():
+    kb = get_builtin("keyboard")
+    # key_press must not accept scroll/text/viewport.
+    bad = evaluate_action(
+        kb,
+        ProposedAction(
+            action=ActionType.KEY_PRESS,
+            key=AllowedKey.TAB,
+            text="x",
+            scroll_delta_y=10,
+        ),
+    )
+    assert not bad.allowed
+    assert bad.reason_code == REASON_INVALID_PARAMETERS
+
+    # scroll must not accept key.
+    bad_scroll = evaluate_action(
+        kb,
+        ProposedAction(action=ActionType.SCROLL, key=AllowedKey.TAB, scroll_delta_y=20),
+    )
+    assert not bad_scroll.allowed
+    assert bad_scroll.reason_code == REASON_INVALID_PARAMETERS
+
+    # observe_* must not accept any params.
+    bad_obs = evaluate_action(
+        kb,
+        ProposedAction(action=ActionType.OBSERVE_SEMANTIC, text="nope"),
+    )
+    assert not bad_obs.allowed
+    assert bad_obs.reason_code == REASON_INVALID_PARAMETERS
+
+    # evaluate_raw rejects unknown kwargs.
+    unknown = evaluate_raw(kb, "key_press", key="Tab", selector="#evil")
+    assert not unknown.allowed
+    assert unknown.reason_code == REASON_INVALID_PARAMETERS
+    assert "selector" in unknown.message
+
+    # evaluate_raw rejects coerced-looking wrong types (no bool-as-int).
+    bool_width = evaluate_raw(
+        get_builtin("low_vision"),
+        "viewport_configure",
+        viewport_width=True,
+    )
+    assert not bool_width.allowed
+    assert bool_width.reason_code == REASON_INVALID_PARAMETERS
+
+    str_width = evaluate_raw(
+        get_builtin("low_vision"),
+        "viewport_configure",
+        viewport_width="320",
+    )
+    assert not str_width.allowed
+    assert str_width.reason_code == REASON_INVALID_PARAMETERS
+
+    # Valid raw path still allows.
+    ok = evaluate_raw(kb, "key_press", key="Tab")
+    assert ok.allowed and ok.reason_code == REASON_ALLOWED
+
+
+def test_proposed_action_strict_rejects_string_coercion():
+    with pytest.raises(ValidationError):
+        ProposedAction(action=ActionType.VIEWPORT_CONFIGURE, viewport_width="320")
+    with pytest.raises(ValidationError):
+        ProposedAction(action=ActionType.SCROLL, scroll_delta_y=True)
+
+
+def test_ai_json_rejects_type_coercion():
+    request = GeneratePersonaRequest(
+        base_profile_id=BaseProfileId.KEYBOARD,
+        requirements="strict types",
+    )
+    with pytest.raises(GenerationError) as numeric_name:
+        _coerce_draft_from_model(request, {"display_name": 123})
+    assert "invalid_type_display_name" in str(numeric_name.value.reason)
+
+    with pytest.raises(GenerationError) as text_len_str:
+        _coerce_draft_from_model(
+            request,
+            {"display_name": "Ok", "max_text_entry_length": "10"},
+        )
+    assert "invalid_type_max_text_entry_length" in str(text_len_str.value.reason)
+
+    with pytest.raises(GenerationError) as text_len_bool:
+        _coerce_draft_from_model(
+            request,
+            {"display_name": "Ok", "max_text_entry_length": True},
+        )
+    assert "invalid_type_max_text_entry_length" in str(text_len_bool.value.reason)
+
+    with pytest.raises(GenerationError) as pointer_int:
+        _coerce_draft_from_model(
+            request,
+            {"display_name": "Ok", "disable_pointer": 1},
+        )
+    assert "invalid_type_disable_pointer" in str(pointer_int.value.reason)
+
+    with pytest.raises(GenerationError) as remove_not_list:
+        _coerce_draft_from_model(
+            request,
+            {"display_name": "Ok", "remove_actions": "text_entry"},
+        )
+    assert "invalid_type_remove_actions" in str(remove_not_list.value.reason)
+
+    with pytest.raises(GenerationError) as remove_item_type:
+        _coerce_draft_from_model(
+            request,
+            {"display_name": "Ok", "remove_keys": [1]},
+        )
+    assert "invalid_type_remove_keys_item" in str(remove_item_type.value.reason)
+
+    # Valid strict types still succeed.
+    profile = _coerce_draft_from_model(
+        request,
+        {
+            "display_name": "Strict draft",
+            "needs": "Keyboard-only checks",
+            "method": "Tab navigation approximation",
+            "limitations": "Not a real user",
+            "remove_actions": ["text_entry"],
+            "max_text_entry_length": 0,
+            "disable_pointer": True,
+        },
+    )
+    assert profile.display_name == "Strict draft"
+    assert ActionType.TEXT_ENTRY not in profile.capabilities.allowed_actions
+
+
+def test_policy_api_rejects_extra_fields():
+    response = client.post(
+        "/api/policy/evaluate",
+        json={
+            "persona_id": "keyboard",
+            "action": "key_press",
+            "key": "Tab",
+            "selector": "#x",
+        },
+    )
+    assert response.status_code == 422

@@ -161,20 +161,76 @@ def evaluate_action(
     if action == ActionType.SCROLL:
         return _evaluate_scroll(persona, proposal)
 
-    # Observations and other permitted actions with no extra params.
-    if _has_unexpected_action_params(action, proposal):
+    # Observations / pointer / DOM: no parameters allowed.
+    irrelevant = _irrelevant_params_for_action(action, proposal)
+    if irrelevant:
         return _deny(
             persona,
             action,
             REASON_INVALID_PARAMETERS,
-            "Unexpected parameters for this action type",
+            f"Unexpected parameters for {action.value}: {', '.join(irrelevant)}",
         )
     return _allow(persona, action)
+
+
+# Parameters that may be present (non-default) for each action type.
+_ACTION_PARAM_ALLOWLIST: dict[ActionType, frozenset[str]] = {
+    ActionType.KEY_PRESS: frozenset({"key"}),
+    ActionType.TEXT_ENTRY: frozenset({"text"}),
+    ActionType.VIEWPORT_CONFIGURE: frozenset({"viewport_width", "zoom_percent"}),
+    ActionType.SCROLL: frozenset({"scroll_delta_y"}),
+    ActionType.POINTER_CLICK: frozenset(),
+    ActionType.POINTER_HOVER: frozenset(),
+    ActionType.DOM_FOCUS: frozenset(),
+    ActionType.DOM_CLICK: frozenset(),
+    ActionType.OBSERVE_SEMANTIC: frozenset(),
+    ActionType.OBSERVE_ARIA_SNAPSHOT: frozenset(),
+    ActionType.OBSERVE_FOCUS_STATE: frozenset(),
+    ActionType.OBSERVE_VISUAL_LAYOUT: frozenset(),
+    ActionType.OBSERVE_SCREENSHOT: frozenset(),
+}
+
+_RAW_KNOWN_PARAMS = frozenset(
+    {"key", "text", "viewport_width", "zoom_percent", "scroll_delta_y"}
+)
+
+
+def _present_params(proposal: ProposedAction) -> set[str]:
+    """Return parameter names that are set to a non-default value."""
+    present: set[str] = set()
+    if proposal.key is not None:
+        present.add("key")
+    if proposal.text != "":
+        present.add("text")
+    if proposal.viewport_width is not None:
+        present.add("viewport_width")
+    if proposal.zoom_percent is not None:
+        present.add("zoom_percent")
+    if proposal.scroll_delta_y != 0:
+        present.add("scroll_delta_y")
+    return present
+
+
+def _irrelevant_params_for_action(
+    action: ActionType, proposal: ProposedAction
+) -> list[str]:
+    allowed = _ACTION_PARAM_ALLOWLIST.get(action)
+    if allowed is None:
+        return sorted(_present_params(proposal) | {"action"})
+    return sorted(_present_params(proposal) - allowed)
 
 
 def _evaluate_key_press(
     persona: PersonaProfile, proposal: ProposedAction
 ) -> PolicyDecision:
+    irrelevant = _irrelevant_params_for_action(ActionType.KEY_PRESS, proposal)
+    if irrelevant:
+        return _deny(
+            persona,
+            ActionType.KEY_PRESS,
+            REASON_INVALID_PARAMETERS,
+            f"key_press does not accept: {', '.join(irrelevant)}",
+        )
     if proposal.key is None:
         return _deny(
             persona,
@@ -189,19 +245,20 @@ def _evaluate_key_press(
             REASON_KEY_NOT_ALLOWED,
             f"Key '{proposal.key.value}' is not permitted for this persona",
         )
-    if proposal.text or proposal.viewport_width is not None or proposal.zoom_percent is not None:
-        return _deny(
-            persona,
-            ActionType.KEY_PRESS,
-            REASON_INVALID_PARAMETERS,
-            "key_press does not accept text or viewport parameters",
-        )
     return _allow(persona, ActionType.KEY_PRESS)
 
 
 def _evaluate_text_entry(
     persona: PersonaProfile, proposal: ProposedAction
 ) -> PolicyDecision:
+    irrelevant = _irrelevant_params_for_action(ActionType.TEXT_ENTRY, proposal)
+    if irrelevant:
+        return _deny(
+            persona,
+            ActionType.TEXT_ENTRY,
+            REASON_INVALID_PARAMETERS,
+            f"text_entry does not accept: {', '.join(irrelevant)}",
+        )
     max_len = persona.capabilities.max_text_entry_length
     if max_len <= 0:
         return _deny(
@@ -224,19 +281,20 @@ def _evaluate_text_entry(
             REASON_TEXT_TOO_LONG,
             f"Text length {len(proposal.text)} exceeds max {max_len}",
         )
-    if proposal.key is not None or proposal.viewport_width is not None:
-        return _deny(
-            persona,
-            ActionType.TEXT_ENTRY,
-            REASON_INVALID_PARAMETERS,
-            "text_entry does not accept key or viewport_width parameters",
-        )
     return _allow(persona, ActionType.TEXT_ENTRY)
 
 
 def _evaluate_viewport(
     persona: PersonaProfile, proposal: ProposedAction
 ) -> PolicyDecision:
+    irrelevant = _irrelevant_params_for_action(ActionType.VIEWPORT_CONFIGURE, proposal)
+    if irrelevant:
+        return _deny(
+            persona,
+            ActionType.VIEWPORT_CONFIGURE,
+            REASON_INVALID_PARAMETERS,
+            f"viewport_configure does not accept: {', '.join(irrelevant)}",
+        )
     caps = persona.capabilities
     if proposal.viewport_width is None and proposal.zoom_percent is None:
         return _deny(
@@ -287,51 +345,26 @@ def _evaluate_viewport(
                     f"{caps.zoom_percent_min}-{caps.zoom_percent_max}"
                 ),
             )
-    if proposal.key is not None or proposal.text:
-        return _deny(
-            persona,
-            ActionType.VIEWPORT_CONFIGURE,
-            REASON_INVALID_PARAMETERS,
-            "viewport_configure does not accept key or text parameters",
-        )
     return _allow(persona, ActionType.VIEWPORT_CONFIGURE)
 
 
 def _evaluate_scroll(
     persona: PersonaProfile, proposal: ProposedAction
 ) -> PolicyDecision:
-    if proposal.key is not None or proposal.text or proposal.viewport_width is not None:
+    irrelevant = _irrelevant_params_for_action(ActionType.SCROLL, proposal)
+    # scroll_delta_y may be 0 (default) — that is still a valid scroll proposal.
+    if irrelevant:
         return _deny(
             persona,
             ActionType.SCROLL,
             REASON_INVALID_PARAMETERS,
-            "scroll only accepts scroll_delta_y",
+            f"scroll does not accept: {', '.join(irrelevant)}",
         )
     return _allow(persona, ActionType.SCROLL)
 
 
-def _has_unexpected_action_params(
-    action: ActionType, proposal: ProposedAction
-) -> bool:
-    if action in {
-        ActionType.OBSERVE_SEMANTIC,
-        ActionType.OBSERVE_ARIA_SNAPSHOT,
-        ActionType.OBSERVE_FOCUS_STATE,
-        ActionType.OBSERVE_VISUAL_LAYOUT,
-        ActionType.OBSERVE_SCREENSHOT,
-        ActionType.POINTER_CLICK,
-        ActionType.POINTER_HOVER,
-        ActionType.DOM_FOCUS,
-        ActionType.DOM_CLICK,
-    }:
-        return bool(
-            proposal.key is not None
-            or proposal.text
-            or proposal.viewport_width is not None
-            or proposal.zoom_percent is not None
-            or proposal.scroll_delta_y
-        )
-    return False
+def _is_strict_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def capabilities_are_subset(candidate: CapabilitySet, base: CapabilitySet) -> bool:
@@ -494,7 +527,26 @@ def evaluate_raw(
     action_name: str,
     **params,
 ) -> PolicyDecision:
-    """Validate entry point usable by a future runner before every action."""
+    """Validate entry point usable by a future runner before every action.
+
+    Unknown kwargs and wrong types fail closed. Irrelevant params for the
+    chosen action are rejected by evaluate_action.
+    """
+    if not isinstance(action_name, str):
+        return _deny(
+            persona,
+            str(action_name),
+            REASON_UNKNOWN_ACTION,
+            "Action name must be a string",
+        )
+    unknown = set(params) - _RAW_KNOWN_PARAMS
+    if unknown:
+        return _deny(
+            persona,
+            action_name,
+            REASON_INVALID_PARAMETERS,
+            f"Unknown parameters: {', '.join(sorted(unknown))}",
+        )
     try:
         action = ActionType(action_name)
     except ValueError:
@@ -504,6 +556,33 @@ def evaluate_raw(
             REASON_UNKNOWN_ACTION,
             "Unknown action type is denied (fail closed)",
         )
+
+    # Strict type checks before constructing ProposedAction (no coercion).
+    if "key" in params and params["key"] is not None:
+        if not isinstance(params["key"], (str, AllowedKey)):
+            return _deny(
+                persona,
+                action,
+                REASON_INVALID_PARAMETERS,
+                "key must be a string enum value",
+            )
+    if "text" in params and not isinstance(params["text"], str):
+        return _deny(
+            persona,
+            action,
+            REASON_INVALID_PARAMETERS,
+            "text must be a string",
+        )
+    for numeric_name in ("viewport_width", "zoom_percent", "scroll_delta_y"):
+        if numeric_name in params and params[numeric_name] is not None:
+            if not _is_strict_int(params[numeric_name]):
+                return _deny(
+                    persona,
+                    action,
+                    REASON_INVALID_PARAMETERS,
+                    f"{numeric_name} must be an integer (no bool/string coercion)",
+                )
+
     try:
         key = AllowedKey(params["key"]) if params.get("key") is not None else None
     except ValueError:
@@ -517,10 +596,10 @@ def evaluate_raw(
         proposal = ProposedAction(
             action=action,
             key=key,
-            text=params.get("text", ""),
+            text=params["text"] if "text" in params else "",
             viewport_width=params.get("viewport_width"),
             zoom_percent=params.get("zoom_percent"),
-            scroll_delta_y=params.get("scroll_delta_y", 0),
+            scroll_delta_y=params["scroll_delta_y"] if "scroll_delta_y" in params else 0,
         )
     except Exception as exc:  # noqa: BLE001 — convert validation to deny
         return _deny(

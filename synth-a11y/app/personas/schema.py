@@ -257,9 +257,12 @@ class PersonaProfile(BaseModel):
 
 
 class ProposedAction(BaseModel):
-    """Typed proposal evaluated by the centralized policy module."""
+    """Typed proposal evaluated by the centralized policy module.
 
-    model_config = ConfigDict(extra="forbid")
+    Strict mode rejects implicit coercions (e.g. \"320\" → int, True → int).
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
 
     action: ActionType
     key: AllowedKey | None = None
@@ -327,6 +330,8 @@ class GeneratePersonaRequest(BaseModel):
 
 
 class PolicyEvaluateRequest(BaseModel):
+    """API body for policy checks. Extra fields forbidden; no silent extras."""
+
     model_config = ConfigDict(extra="forbid")
 
     persona_id: Annotated[str, Field(min_length=1, max_length=MAX_PERSONA_ID_LEN)]

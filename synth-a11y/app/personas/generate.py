@@ -164,6 +164,49 @@ def _extract_json_object(raw: str) -> dict[str, Any]:
     return data
 
 
+def _require_str(data: dict[str, Any], key: str) -> str | None:
+    """Return a string field if present; reject non-strings without coercion."""
+    if key not in data or data[key] is None:
+        return None
+    value = data[key]
+    if not isinstance(value, str):
+        raise GenerationError(f"invalid_type_{key}", STATUS_REJECTED)
+    return value
+
+
+def _require_bool(data: dict[str, Any], key: str, default: bool = False) -> bool:
+    if key not in data or data[key] is None:
+        return default
+    value = data[key]
+    if not isinstance(value, bool):
+        raise GenerationError(f"invalid_type_{key}", STATUS_REJECTED)
+    return value
+
+
+def _require_int(data: dict[str, Any], key: str) -> int | None:
+    if key not in data or data[key] is None:
+        return None
+    value = data[key]
+    # Reject bool (subclass of int) and numeric strings — no implicit coercion.
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise GenerationError(f"invalid_type_{key}", STATUS_REJECTED)
+    return value
+
+
+def _require_str_list(data: dict[str, Any], key: str) -> list[str]:
+    if key not in data or data[key] is None:
+        return []
+    value = data[key]
+    if not isinstance(value, list):
+        raise GenerationError(f"invalid_type_{key}", STATUS_REJECTED)
+    items: list[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            raise GenerationError(f"invalid_type_{key}_item", STATUS_REJECTED)
+        items.append(item)
+    return items
+
+
 def _coerce_draft_from_model(
     request: GeneratePersonaRequest,
     data: dict[str, Any],
@@ -180,46 +223,50 @@ def _coerce_draft_from_model(
             f"unexpected_fields_{sorted(unknown)[0]}", STATUS_REJECTED
         )
 
-    display_name = str(
-        data.get("display_name")
-        or request.display_name_hint
-        or f"Draft {request.base_profile_id.value}"
-    ).strip()[:MAX_DISPLAY_NAME]
+    display_name_raw = _require_str(data, "display_name")
+    if display_name_raw is None:
+        display_name = (
+            request.display_name_hint or f"Draft {request.base_profile_id.value}"
+        ).strip()[:MAX_DISPLAY_NAME]
+    else:
+        display_name = display_name_raw.strip()[:MAX_DISPLAY_NAME]
     if not display_name:
         raise GenerationError("missing_display_name", STATUS_REJECTED)
 
-    needs = str(data.get("needs") or base.needs).strip()[:MAX_NEEDS]
-    method = str(data.get("method") or base.method).strip()[:MAX_METHOD]
-    limitations = str(data.get("limitations") or base.limitations).strip()[
-        :MAX_LIMITATIONS
-    ]
+    needs_raw = _require_str(data, "needs")
+    method_raw = _require_str(data, "method")
+    limitations_raw = _require_str(data, "limitations")
+    needs = (needs_raw if needs_raw is not None else base.needs).strip()[:MAX_NEEDS]
+    method = (method_raw if method_raw is not None else base.method).strip()[:MAX_METHOD]
+    limitations = (
+        limitations_raw if limitations_raw is not None else base.limitations
+    ).strip()[:MAX_LIMITATIONS]
+    if not needs or not method or not limitations:
+        raise GenerationError("empty_explanatory_field", STATUS_REJECTED)
 
     remove_actions: set[ActionType] = set()
-    for item in data.get("remove_actions") or []:
+    for item in _require_str_list(data, "remove_actions"):
         try:
-            remove_actions.add(ActionType(str(item)))
+            remove_actions.add(ActionType(item))
         except ValueError as exc:
             raise GenerationError("unsupported_action", STATUS_REJECTED) from exc
 
     remove_keys: set[AllowedKey] = set()
-    for item in data.get("remove_keys") or []:
+    for item in _require_str_list(data, "remove_keys"):
         try:
-            remove_keys.add(AllowedKey(str(item)))
+            remove_keys.add(AllowedKey(item))
         except ValueError as exc:
             raise GenerationError("unsupported_key", STATUS_REJECTED) from exc
 
     max_text = base.capabilities.max_text_entry_length
-    if "max_text_entry_length" in data and data["max_text_entry_length"] is not None:
-        try:
-            requested = int(data["max_text_entry_length"])
-        except (TypeError, ValueError) as exc:
-            raise GenerationError("invalid_text_length", STATUS_REJECTED) from exc
+    requested = _require_int(data, "max_text_entry_length")
+    if requested is not None:
         if requested < 0 or requested > max_text:
             raise GenerationError("text_length_escalation", STATUS_REJECTED)
         max_text = requested
 
-    disable_pointer = bool(data.get("disable_pointer", False))
-    disable_visual = bool(data.get("disable_visual_observation", False))
+    disable_pointer = _require_bool(data, "disable_pointer", default=False)
+    disable_visual = _require_bool(data, "disable_visual_observation", default=False)
 
     actions = set(base.capabilities.allowed_actions) - remove_actions
     keys = set(base.capabilities.allowed_keys) - remove_keys
