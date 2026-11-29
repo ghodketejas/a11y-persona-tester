@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from .builtins import BUILTIN_PROFILES, get_builtin
 from .schema import (
+    ACTION_PARAM_ALLOWLIST,
     DOM_SHORTCUT_ACTIONS,
     POINTER_ACTIONS,
     VISUAL_OBSERVATIONS,
@@ -173,23 +174,6 @@ def evaluate_action(
     return _allow(persona, action)
 
 
-# Parameters that may be present (non-default) for each action type.
-_ACTION_PARAM_ALLOWLIST: dict[ActionType, frozenset[str]] = {
-    ActionType.KEY_PRESS: frozenset({"key"}),
-    ActionType.TEXT_ENTRY: frozenset({"text"}),
-    ActionType.VIEWPORT_CONFIGURE: frozenset({"viewport_width", "zoom_percent"}),
-    ActionType.SCROLL: frozenset({"scroll_delta_y"}),
-    ActionType.POINTER_CLICK: frozenset(),
-    ActionType.POINTER_HOVER: frozenset(),
-    ActionType.DOM_FOCUS: frozenset(),
-    ActionType.DOM_CLICK: frozenset(),
-    ActionType.OBSERVE_SEMANTIC: frozenset(),
-    ActionType.OBSERVE_ARIA_SNAPSHOT: frozenset(),
-    ActionType.OBSERVE_FOCUS_STATE: frozenset(),
-    ActionType.OBSERVE_VISUAL_LAYOUT: frozenset(),
-    ActionType.OBSERVE_SCREENSHOT: frozenset(),
-}
-
 _RAW_KNOWN_PARAMS = frozenset(
     {"key", "text", "viewport_width", "zoom_percent", "scroll_delta_y"}
 )
@@ -214,7 +198,7 @@ def _present_params(proposal: ProposedAction) -> set[str]:
 def _irrelevant_params_for_action(
     action: ActionType, proposal: ProposedAction
 ) -> list[str]:
-    allowed = _ACTION_PARAM_ALLOWLIST.get(action)
+    allowed = ACTION_PARAM_ALLOWLIST.get(action)
     if allowed is None:
         return sorted(_present_params(proposal) | {"action"})
     return sorted(_present_params(proposal) - allowed)

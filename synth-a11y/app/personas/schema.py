@@ -9,7 +9,14 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 PERSONA_SCHEMA_VERSION: Literal["1.0"] = "1.0"
 MAX_DISPLAY_NAME = 120
@@ -104,6 +111,23 @@ DOM_SHORTCUT_ACTIONS = frozenset({ActionType.DOM_FOCUS, ActionType.DOM_CLICK})
 VISUAL_OBSERVATIONS = frozenset(
     {ActionType.OBSERVE_VISUAL_LAYOUT, ActionType.OBSERVE_SCREENSHOT}
 )
+
+# Non-default parameters permitted for each action (shared by policy + API).
+ACTION_PARAM_ALLOWLIST: dict[ActionType, frozenset[str]] = {
+    ActionType.KEY_PRESS: frozenset({"key"}),
+    ActionType.TEXT_ENTRY: frozenset({"text"}),
+    ActionType.VIEWPORT_CONFIGURE: frozenset({"viewport_width", "zoom_percent"}),
+    ActionType.SCROLL: frozenset({"scroll_delta_y"}),
+    ActionType.POINTER_CLICK: frozenset(),
+    ActionType.POINTER_HOVER: frozenset(),
+    ActionType.DOM_FOCUS: frozenset(),
+    ActionType.DOM_CLICK: frozenset(),
+    ActionType.OBSERVE_SEMANTIC: frozenset(),
+    ActionType.OBSERVE_ARIA_SNAPSHOT: frozenset(),
+    ActionType.OBSERVE_FOCUS_STATE: frozenset(),
+    ActionType.OBSERVE_VISUAL_LAYOUT: frozenset(),
+    ActionType.OBSERVE_SCREENSHOT: frozenset(),
+}
 
 
 class CapabilitySet(BaseModel):
@@ -330,7 +354,11 @@ class GeneratePersonaRequest(BaseModel):
 
 
 class PolicyEvaluateRequest(BaseModel):
-    """API body for policy checks. Extra fields forbidden; no silent extras."""
+    """API body for policy checks.
+
+    Enum fields still accept JSON string values (``\"key_press\"``, ``\"Tab\"``).
+    Numeric fields use StrictInt so strings/bools are not coerced.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -339,9 +367,33 @@ class PolicyEvaluateRequest(BaseModel):
     key: AllowedKey | None = None
     text: Annotated[str, Field(max_length=MAX_TEXT_ENTRY)] = ""
     viewport_width: Annotated[
-        int | None, Field(default=None, ge=MIN_VIEWPORT_WIDTH, le=MAX_VIEWPORT_WIDTH)
+        StrictInt | None,
+        Field(default=None, ge=MIN_VIEWPORT_WIDTH, le=MAX_VIEWPORT_WIDTH),
     ] = None
     zoom_percent: Annotated[
-        int | None, Field(default=None, ge=MIN_ZOOM_PERCENT, le=MAX_ZOOM_PERCENT)
+        StrictInt | None,
+        Field(default=None, ge=MIN_ZOOM_PERCENT, le=MAX_ZOOM_PERCENT),
     ] = None
-    scroll_delta_y: Annotated[int, Field(ge=-2000, le=2000)] = 0
+    scroll_delta_y: Annotated[StrictInt, Field(ge=-2000, le=2000)] = 0
+
+    @model_validator(mode="after")
+    def _reject_irrelevant_parameters(self) -> PolicyEvaluateRequest:
+        present: set[str] = set()
+        if self.key is not None:
+            present.add("key")
+        if self.text != "":
+            present.add("text")
+        if self.viewport_width is not None:
+            present.add("viewport_width")
+        if self.zoom_percent is not None:
+            present.add("zoom_percent")
+        if self.scroll_delta_y != 0:
+            present.add("scroll_delta_y")
+        allowed = ACTION_PARAM_ALLOWLIST.get(self.action, frozenset())
+        irrelevant = sorted(present - allowed)
+        if irrelevant:
+            raise ValueError(
+                f"Unexpected parameters for {self.action.value}: "
+                + ", ".join(irrelevant)
+            )
+        return self

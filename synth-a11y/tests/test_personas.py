@@ -795,3 +795,101 @@ def test_policy_api_rejects_extra_fields():
         },
     )
     assert response.status_code == 422
+
+
+def test_policy_api_rejects_numeric_coercion_and_irrelevant_params():
+    """StrictInt rejects string/bool numerics; enums still accept JSON strings."""
+    # Valid JSON enum strings must still work.
+    ok = client.post(
+        "/api/policy/evaluate",
+        json={"persona_id": "keyboard", "action": "key_press", "key": "Tab"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["allowed"] is True
+
+    ok_viewport = client.post(
+        "/api/policy/evaluate",
+        json={
+            "persona_id": "low_vision",
+            "action": "viewport_configure",
+            "viewport_width": 320,
+            "zoom_percent": 200,
+        },
+    )
+    assert ok_viewport.status_code == 200
+    assert ok_viewport.json()["allowed"] is True
+
+    # Numeric string coercion rejected.
+    str_width = client.post(
+        "/api/policy/evaluate",
+        json={
+            "persona_id": "low_vision",
+            "action": "viewport_configure",
+            "viewport_width": "320",
+        },
+    )
+    assert str_width.status_code == 422
+
+    str_scroll = client.post(
+        "/api/policy/evaluate",
+        json={
+            "persona_id": "keyboard",
+            "action": "scroll",
+            "scroll_delta_y": "10",
+        },
+    )
+    assert str_scroll.status_code == 422
+
+    # Boolean coercion rejected (bool is not a StrictInt).
+    bool_width = client.post(
+        "/api/policy/evaluate",
+        json={
+            "persona_id": "low_vision",
+            "action": "viewport_configure",
+            "viewport_width": True,
+        },
+    )
+    assert bool_width.status_code == 422
+
+    bool_scroll = client.post(
+        "/api/policy/evaluate",
+        json={
+            "persona_id": "keyboard",
+            "action": "scroll",
+            "scroll_delta_y": False,
+        },
+    )
+    assert bool_scroll.status_code == 422
+
+    # Irrelevant parameters rejected at the API boundary (422).
+    irrelevant_key = client.post(
+        "/api/policy/evaluate",
+        json={
+            "persona_id": "keyboard",
+            "action": "key_press",
+            "key": "Tab",
+            "scroll_delta_y": 5,
+        },
+    )
+    assert irrelevant_key.status_code == 422
+
+    irrelevant_obs = client.post(
+        "/api/policy/evaluate",
+        json={
+            "persona_id": "keyboard",
+            "action": "observe_semantic",
+            "text": "nope",
+        },
+    )
+    assert irrelevant_obs.status_code == 422
+
+    irrelevant_scroll = client.post(
+        "/api/policy/evaluate",
+        json={
+            "persona_id": "keyboard",
+            "action": "scroll",
+            "scroll_delta_y": 20,
+            "key": "Tab",
+        },
+    )
+    assert irrelevant_scroll.status_code == 422
