@@ -1,6 +1,7 @@
 """Synth A11y local FastAPI backend and HTML dashboard."""
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -9,9 +10,13 @@ from pydantic import BaseModel, Field
 from .ai_summary import summarize
 from .database import get_scan, list_scans, save_scan
 from .personas import PERSONAS
-from .scanner import DEMO_URL, ScanError, scan_site
+from .scanner import ScanError, scan_site
 
 ROOT = Path(__file__).parent
+APP_DIR = ROOT.parent
+# Load optional local secrets from synth-a11y/.env without overriding real env vars.
+load_dotenv(APP_DIR / ".env", override=False)
+
 app = FastAPI(title="Synth A11y Accessibility Tester", version="0.1.0")
 app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
 

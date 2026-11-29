@@ -12,10 +12,24 @@
     status.textContent = message;
     status.classList.toggle('error', error);
   }
+  function formatErrorDetail(detail) {
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) {
+      return detail.map(item => item.msg || JSON.stringify(item)).join('; ') || `Request failed`;
+    }
+    return null;
+  }
   async function jsonFetch(url, options={}) {
     const r = await fetch(url, options);
-    const data = await r.json();
-    if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `Request failed: HTTP ${r.status}`);
+    let data;
+    try {
+      data = await r.json();
+    } catch {
+      throw new Error(`Request failed: HTTP ${r.status}`);
+    }
+    if (!r.ok) {
+      throw new Error(formatErrorDetail(data.detail) || `Request failed: HTTP ${r.status}`);
+    }
     return data;
   }
   function issueCard(issue) {
