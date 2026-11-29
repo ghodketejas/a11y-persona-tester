@@ -52,11 +52,18 @@ def build_report(
     legacy_impact = _count_impact(legacy_only)
 
     axe_meta = dict(axe.get("meta") or {})
+    keyboard_status = keyboard.get("probe_status") or "unknown"
+    keyboard_errors = list(keyboard.get("probe_errors") or [])
     engines = {
         "legacy": legacy.get("meta") or {},
         "axe": axe_meta,
         "reflow": {"engine": "reflow", "status": "ok"},
-        "keyboard": {"engine": "playwright-keyboard", "status": "ok"},
+        "keyboard": {
+            "engine": "playwright-keyboard",
+            # Failed probes must never be summarized as ok.
+            "status": keyboard_status if keyboard_status in {"ok", "error"} else "unknown",
+            "error": "; ".join(keyboard_errors) if keyboard_errors else None,
+        },
         "semantics": {
             "engine": "playwright-aria-snapshot",
             "status": semantics.get("aria_snapshot_status", "unknown"),

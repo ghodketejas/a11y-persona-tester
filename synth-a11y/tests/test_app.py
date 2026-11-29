@@ -564,3 +564,108 @@ def test_wcag_mapping_four_digit_criterion():
     assert "AA" in mapped["levels"]
     assert "2.1" in mapped["versions"]
     assert mapped["is_wcag_related"] is True
+
+
+def test_fixture_activation_no_dom_mutation_or_programmatic_focus():
+    inaccessible = client.post(
+        "/api/scans", json={"url": DEMO_URL, "task_target": "Contact us"}
+    ).json()
+    accessible = client.post(
+        "/api/scans", json={"url": DEMO_ACCESSIBLE, "task_target": "Contact us"}
+    ).json()
+    for result, expected_status in (
+        (inaccessible, "not_keyboard_operable"),
+        (accessible, "activated"),
+    ):
+        activation = result["keyboard"]["activation"]
+        assert activation["status"] == expected_status
+        assert activation["dom_mutated"] is False
+        assert activation["programmatic_focus_on_target"] is False
+        assert activation["method"] == "keyboard-tab-then-enter"
+        assert result["keyboard"]["probe_status"] == "ok"
+        assert result["engines"]["keyboard"]["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_keyboard_probe_failure_never_reports_ok():
+    from playwright.async_api import Error as PlaywrightError
+    from app.scanner.keyboard import keyboard_probe
+
+    class BoomKeyboard:
+        async def press(self, *_args, **_kwargs):
+            raise PlaywrightError("simulated keyboard failure")
+
+    class BoomPage:
+        keyboard = BoomKeyboard()
+
+        async def evaluate(self, *_args, **_kwargs):
+            return None
+
+    result = await keyboard_probe(BoomPage(), "Contact us", url=DEMO_URL)
+    assert result["probe_status"] == "error"
+    assert result["probe_errors"]
+    assert result["task_status"] == "error"
+    # Engine summary must not claim ok when the probe failed.
+    from app.scanner.report import build_report
+
+    report = build_report(
+        url=DEMO_URL,
+        run_id="a" * 32,
+        legacy={"issues": [], "meta": {"status": "ok"}, "heading_count": 0, "interactive_count": 0},
+        axe={"meta": {"status": "ok"}, "violations": [], "incomplete": []},
+        keyboard=result,
+        reflow={"horizontal_overflow": False, "document_width": 0, "viewport_width": 0},
+        reflow_issues=[],
+        semantics={"aria_snapshot_status": "ok"},
+        evidence=[],
+    )
+    assert report["engines"]["keyboard"]["status"] == "error"
+    assert report["engines"]["keyboard"]["status"] != "ok"
+
+
+def test_evidence_rejects_resolved_path_outside_storage(tmp_path, monkeypatch):
+    from app.scanner.evidence import _assert_under_storage
+
+    storage = tmp_path / "evidence"
+    storage.mkdir()
+    monkeypatch.setenv("EVIDENCE_DIR", str(storage))
+    outside = tmp_path / "outside" / "overview.png"
+    outside.parent.mkdir()
+    outside.write_bytes(b"not-inside-storage")
+    with pytest.raises(ValueError, match="escapes"):
+        _assert_under_storage(outside, storage, ("run1", "overview.png"))
+    # Wrong layout under storage (too deep / wrong id) is also rejected.
+    nested = storage / "run1" / "nested" / "overview.png"
+    nested.parent.mkdir(parents=True)
+    nested.write_bytes(b"x")
+    with pytest.raises(ValueError, match="escapes"):
+        _assert_under_storage(nested, storage, ("run1", "overview.png"))
+
+
+def test_evidence_rejects_symlink_escape(tmp_path, monkeypatch):
+    storage = tmp_path / "evidence"
+    storage.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    secret = outside / "overview.png"
+    secret.write_bytes(b"not-inside-storage")
+    run_id = "symlinkrun01"
+    run_link = storage / run_id
+    try:
+        run_link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("Filesystem does not allow directory symlinks in this environment")
+    monkeypatch.setenv("EVIDENCE_DIR", str(storage))
+    with pytest.raises(ValueError, match="escapes"):
+        safe_evidence_path(run_id, "overview")
+
+    # File symlink inside a real run dir must also be rejected when it resolves outside.
+    real_run = "realrun01"
+    (storage / real_run).mkdir()
+    file_link = storage / real_run / "overview.png"
+    try:
+        file_link.symlink_to(secret)
+    except OSError:
+        pytest.skip("Filesystem does not allow file symlinks in this environment")
+    with pytest.raises(ValueError, match="escapes"):
+        safe_evidence_path(real_run, "overview")

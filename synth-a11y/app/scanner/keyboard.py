@@ -29,12 +29,19 @@ _FOCUS_JS = """() => {
 }"""
 
 
-async def _collect_tab_path(page: Page, key: str, limit: int = 60) -> tuple[list[dict], bool]:
+async def _blur_active(page: Page) -> None:
+    await page.evaluate("document.activeElement && document.activeElement.blur()")
+
+
+async def _collect_tab_path(
+    page: Page, key: str, limit: int = 60
+) -> tuple[list[dict], bool, str | None]:
+    """Return (samples, cycle_detected, error_message)."""
     samples: list[dict] = []
     seen: set[tuple] = set()
     cycle_detected = False
     try:
-        await page.evaluate("document.activeElement && document.activeElement.blur()")
+        await _blur_active(page)
         for index in range(limit):
             await page.keyboard.press(key)
             item = await page.evaluate(_FOCUS_JS)
@@ -53,19 +60,39 @@ async def _collect_tab_path(page: Page, key: str, limit: int = 60) -> tuple[list
                 "label": item["label"],
                 "visible_focus_hint": bool(item.get("visible_focus_hint")),
             })
-    except PlaywrightError:
-        pass
-    return samples, cycle_detected
+    except PlaywrightError as exc:
+        return samples, cycle_detected, f"{key} traversal failed: {exc}"
+    return samples, cycle_detected, None
+
+
+async def _tab_until_match(page: Page, match_js: str, limit: int = 40) -> tuple[bool, str | None]:
+    """Tab from a blurred start until match_js is truthy. No programmatic focus."""
+    try:
+        await _blur_active(page)
+        for _ in range(limit):
+            await page.keyboard.press("Tab")
+            if await page.evaluate(match_js):
+                return True, None
+        return False, None
+    except PlaywrightError as exc:
+        return False, f"Tab match probe failed: {exc}"
 
 
 async def _fixture_activation(page: Page, url: str) -> dict:
-    """Keyboard activation only on controlled fixtures (never external sites)."""
+    """Keyboard activation only on controlled fixtures (never external sites).
+
+    Does not modify the target control's DOM and does not call element.focus()
+    on the activation target. Focus is reached only via Tab when possible.
+    """
     result = {
         "attempted": False,
         "status": "not_applicable",
         "message": "Activation probes run only on controlled offline fixtures.",
         "before_state": None,
         "after_state": None,
+        "method": "keyboard-tab-then-enter",
+        "dom_mutated": False,
+        "programmatic_focus_on_target": False,
     }
     if not is_fixture_url(url):
         return result
@@ -76,7 +103,23 @@ async def _fixture_activation(page: Page, url: str) -> dict:
             before = await page.evaluate(
                 "() => document.getElementById('activation-status')?.dataset?.state || null"
             )
-            await page.evaluate("document.getElementById('add-to-cart')?.focus()")
+            reached, tab_error = await _tab_until_match(
+                page,
+                "() => document.activeElement && document.activeElement.id === 'add-to-cart'",
+            )
+            if tab_error:
+                result["status"] = "error"
+                result["message"] = tab_error
+                result["before_state"] = before
+                return result
+            if not reached:
+                result["status"] = "not_observed"
+                result["message"] = (
+                    "Add to cart was not reached by Tab during the bounded probe; "
+                    "Enter was not sent to the target."
+                )
+                result["before_state"] = before
+                return result
             await page.keyboard.press("Enter")
             after = await page.evaluate(
                 "() => ({state: document.getElementById('activation-status')?.dataset?.state || null,"
@@ -87,50 +130,54 @@ async def _fixture_activation(page: Page, url: str) -> dict:
             if after and after.get("state") == "added":
                 result["status"] = "activated"
                 result["message"] = (
-                    "Enter activated the fixture Add to cart control and changed "
-                    "activation-status. This is reachability/activation evidence, "
-                    "not full task success."
+                    "Tab reached Add to cart and Enter changed activation-status. "
+                    "This is reachability/activation evidence, not full task success."
                 )
             else:
                 result["status"] = "not_observed"
-                result["message"] = "Enter did not change the fixture activation state."
+                result["message"] = (
+                    "Tab reached Add to cart but Enter did not change the fixture "
+                    "activation state."
+                )
             return result
 
         if url == DEMO_INACCESSIBLE:
             before = await page.evaluate(
                 "() => document.getElementById('fake-btn')?.textContent || null"
             )
-            await page.evaluate(
-                """() => {
-                  const el = document.getElementById('fake-btn');
-                  if (el) { el.tabIndex = -1; el.blur(); }
-                }"""
-            )
-            # Focus a nearby control then Tab; the mouse-only div should not be reached.
-            await page.evaluate("document.querySelector('button')?.focus()")
+            # Natural Tab only — do not alter tabindex or focus the mouse-only control.
             reached = False
-            for _ in range(12):
-                await page.keyboard.press("Tab")
-                focused = await page.evaluate(
-                    "() => document.activeElement && document.activeElement.id === 'fake-btn'"
-                )
-                if focused:
-                    reached = True
-                    break
-            # Even if somehow focused, confirm Enter without prior tabindex would not work
-            # as a normal button; we record mouse-only nature.
-            await page.keyboard.press("Enter")
+            tab_error = None
+            try:
+                await _blur_active(page)
+                for _ in range(40):
+                    await page.keyboard.press("Tab")
+                    focused = await page.evaluate(
+                        "() => document.activeElement && document.activeElement.id === 'fake-btn'"
+                    )
+                    if focused:
+                        reached = True
+                        break
+                await page.keyboard.press("Enter")
+            except PlaywrightError as exc:
+                tab_error = str(exc)
+
             after = await page.evaluate(
                 "() => document.getElementById('fake-btn')?.textContent || null"
             )
             result["before_state"] = before
             result["after_state"] = after
+            if tab_error:
+                result["status"] = "error"
+                result["message"] = f"Activation probe failed: {tab_error}"
+                return result
             if not reached and before == after:
                 result["status"] = "not_keyboard_operable"
                 result["message"] = (
-                    "Fixture Add to cart control was not reached/activated via keyboard "
-                    "during the bounded probe (mouse-only div). Confirmed barrier on "
-                    "this controlled page — not a claim about external sites."
+                    "Fixture Add to cart control was not reached via Tab and Enter "
+                    "did not change it (mouse-only div). Confirmed barrier on this "
+                    "controlled page — not a claim about external sites. Probe did "
+                    "not modify the target DOM or programmatically focus it."
                 )
             elif before != after:
                 result["status"] = "activated"
@@ -139,41 +186,66 @@ async def _fixture_activation(page: Page, url: str) -> dict:
                 result["status"] = "not_observed"
                 result["message"] = "Keyboard activation outcome was inconclusive."
             return result
+
+        result["status"] = "not_applicable"
+        result["message"] = f"No activation script for fixture {url}."
+        return result
     except PlaywrightError as exc:
         result["status"] = "error"
         result["message"] = f"Activation probe failed: {exc}"
     return result
 
 
+def _probe_status_from_parts(*errors: str | None, activation: dict | None = None) -> tuple[str, list[str]]:
+    """Failed probes must never report ok."""
+    collected = [e for e in errors if e]
+    if activation and activation.get("status") == "error":
+        collected.append(str(activation.get("message") or "activation error"))
+    if collected:
+        return "error", collected
+    return "ok", []
+
+
 async def keyboard_probe(page: Page, task_target: str, url: str = "") -> dict:
     """Forward/reverse Tab probe with optional target reachability and fixture activation."""
-    forward, forward_cycle = await _collect_tab_path(page, "Tab")
-    reverse, reverse_cycle = await _collect_tab_path(page, "Shift+Tab")
+    forward, forward_cycle, forward_error = await _collect_tab_path(page, "Tab")
+    reverse, reverse_cycle, reverse_error = await _collect_tab_path(page, "Shift+Tab")
 
     target_status = "not_requested"
     target_message = "No target label provided. Add one to test keyboard reachability."
     if task_target:
-        candidate = next(
-            (x for x in forward if task_target.lower() in (x.get("label") or "").lower()),
-            None,
-        )
-        if candidate:
-            target_status = "reachable"
+        if forward_error:
+            target_status = "error"
             target_message = (
-                f'Found keyboard-focusable element labeled "{candidate["label"]}". '
-                "Reachability is not the same as complete task success."
+                "Keyboard reachability could not be evaluated because Tab traversal failed."
             )
         else:
-            target_status = "not_observed"
-            target_message = (
-                "Target was not reached during the first 60 distinct Tab stops. "
-                "This is not_observed, not a confirmed barrier. Manual testing is required."
+            candidate = next(
+                (x for x in forward if task_target.lower() in (x.get("label") or "").lower()),
+                None,
             )
+            if candidate:
+                target_status = "reachable"
+                target_message = (
+                    f'Found keyboard-focusable element labeled "{candidate["label"]}". '
+                    "Reachability is not the same as complete task success."
+                )
+            else:
+                target_status = "not_observed"
+                target_message = (
+                    "Target was not reached during the first 60 distinct Tab stops. "
+                    "This is not_observed, not a confirmed barrier. Manual testing is required."
+                )
 
     visible_focus_count = sum(1 for x in forward if x.get("visible_focus_hint"))
     activation = await _fixture_activation(page, url)
+    probe_status, probe_errors = _probe_status_from_parts(
+        forward_error, reverse_error, activation=activation
+    )
 
     return {
+        "probe_status": probe_status,
+        "probe_errors": probe_errors,
         "observed_focus_stops": len(forward),
         "focus_path_sample": forward[:20],
         "reverse_focus_stops": len(reverse),
@@ -197,5 +269,7 @@ async def keyboard_probe(page: Page, task_target: str, url: str = "") -> dict:
             "Does not claim full task completion.",
             "External sites are never subjected to destructive activation.",
             "not_observed is distinct from a confirmed barrier.",
+            "Fixture activation uses Tab/Enter only; it does not mutate target DOM "
+            "or programmatically focus the activation target.",
         ],
     }
