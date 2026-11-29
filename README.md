@@ -71,7 +71,7 @@ cd synth-a11y
 
 Tests stay offline: empty Gemini key, temp SQLite DB, temp evidence dir, controlled HTML fixtures only. No live Gemini or external-site calls. URL/DNS safety tests use mocked resolvers (no live DNS).
 
-Reference result (Windows 10.0.26300, Python 3.13): **427 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant). One third-party deprecation warning from Starlette's `TestClient` is expected.
+Reference result (Windows 10.0.26300, Python 3.13): **452 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant). One third-party deprecation warning from Starlette's `TestClient` is expected.
 
 ### Optional Gemini (summary + persona drafts)
 
@@ -170,9 +170,16 @@ Form values are synthetic sample text only. Never enter real personal data; the 
 
 ### Terminal statuses
 
-`success`, `accessibility_barrier` (only when a probe confirms it, with evidence), `not_observed` (the requested fact is absent), `policy_denied` (persona lacks a required capability), `scope_denied`, `timeout`, `step_limit`, `execution_error`, `cancelled`.
+`success`, `accessibility_barrier` (only when a probe confirms it, with evidence), `not_observed` (neither success nor a barrier could be established, for example the requested fact is absent or the keyboard evidence was insufficient), `policy_denied` (persona lacks a required capability), `scope_denied`, `timeout`, `step_limit`, `execution_error`, `cancelled`.
 
 A persona that merely lacks a capability yields `policy_denied` — it is **never** reported as a site barrier or as success.
+
+Keyboard barriers need evidence that does not depend on how the planner sequenced its actions:
+
+- **Not keyboard reachable:** one unbroken, fully observed Tab cycle. Every Tab press is followed by a focus reading, nothing that can move focus (other keys, typing) happens in between, and the cycle ends on a stop it already recorded. Stops are identified by their position in the document, not by their label, so re-reading focus or two controls with the same name cannot fake a finished traversal. A viewport change restarts the cycle.
+- **Not keyboard operable:** Enter and Space were each delivered while the trusted pre-flight read showed the probed control itself had focus, and the page state did not change.
+
+Anything short of that ends as `not_observed`.
 
 ### Actions: implemented vs unsupported
 
@@ -234,6 +241,7 @@ A future planner should receive only a `PlannerHandle` and submit typed `ActionP
 - Nothing reachable through the public attributes of the handle, its results or its observations is a page, context, browser, gateway, executor, sandbox, probe or fixture-site object (tested).
 - `act` supplies the run id and sequence itself, and any unknown parameter (a URL, script or selector) makes the proposal invalid before any decision layer runs.
 - Success, barrier and denial outcomes come from the trusted verifier and the executor's own trace. A planner's claim that a step was blocked only counts when the trace holds a matching denial, and a claimed answer must match both the reviewed expected value and a permitted observation.
+- Keyboard barriers are judged from the executed trace and trusted element identity, so an arbitrary action sequence cannot manufacture one (adversarial sequences are tested). The element identity used for this is kept by the executor and is not part of the observations a planner receives.
 
 Limits of this boundary: it is an API boundary inside one Python process, not memory isolation. Planner *code* could still reach private attributes (for example `handle._executor`). Therefore AI model output must be treated purely as data (parse it into proposals; never `eval`/`exec` it or let it name code to run), and planners must stay in code that is reviewed like the rest of the app. Running the model client in a separate process would be a stronger boundary if Checkpoint 6 needs one.
 

@@ -37,7 +37,11 @@ SETTLE_BEFORE_MS = 100
 SETTLE_AFTER_MS = 50
 
 # Trusted read-only observation scripts (constants). They return role/name/state
-# only: no raw HTML, no element ids, no hidden answers.
+# only: no raw HTML, no element ids, no hidden answers. ``element_index`` (document
+# position) identifies the focused element for trusted verification; the executor
+# never passes it to a planner.
+ELEMENT_INDEX_JS = "Array.prototype.indexOf.call(document.getElementsByTagName('*'), el)"
+
 _FOCUS_STATE_JS = """() => {
   const el = document.activeElement;
   if (!el || el === document.body || el === document.documentElement) {
@@ -60,6 +64,7 @@ _FOCUS_STATE_JS = """() => {
     input_type: type,
     name: name.trim().replace(/\\s+/g, ' ').slice(0, 120),
     disabled: !!el.disabled,
+    element_index: """ + ELEMENT_INDEX_JS + """,
   };
 }"""
 
@@ -84,6 +89,7 @@ _ACTIVATION_FACTS_JS = """() => {
     form_target: form ? (form.getAttribute('target') || '') : '',
     submit_override_attr: el.hasAttribute('formaction')
       || el.hasAttribute('formmethod') || el.hasAttribute('formtarget'),
+    element_index: """ + ELEMENT_INDEX_JS + """,
   };
 }"""
 
@@ -151,4 +157,12 @@ def _facts_from_raw(raw: dict) -> ActivationFacts:
         form_method=str(raw.get("form_method") or "get"),
         form_target=str(raw.get("form_target") or ""),
         submit_override_attr=bool(raw.get("submit_override_attr")),
+        element_index=bounded_element_index(raw.get("element_index")),
     )
+
+
+def bounded_element_index(value: object) -> int | None:
+    """A document position, or None for anything that is not a plausible one."""
+    if type(value) is int and 0 <= value < 1_000_000:
+        return value
+    return None

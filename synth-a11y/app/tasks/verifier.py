@@ -15,6 +15,15 @@ Barrier vs. restriction vs. inconclusive:
 * ``accessibility_barrier`` needs *positive* evidence: the trace shows the
   permitted action sequence ran without being blocked, and a trusted probe
   confirms the control/fact exists and is visible.
+  - "not keyboard reachable" needs one unbroken, fully observed Tab cycle: every
+    Tab press followed by a trusted focus reading, nothing else that can move
+    focus in between, ending on a stop already recorded. Stops are identified by
+    document position, never by label, so re-reading focus or two controls that
+    share a name cannot fake a completed traversal.
+  - "not keyboard operable" needs Enter *and* Space each delivered while trusted
+    activation-time facts show the probed target itself held focus.
+  The planner (later an AI proposer) chooses the sequence, so any sequence that
+  does not produce this evidence ends as ``not_observed``.
 * ``policy_denied`` / ``scope_denied`` mean a required step was blocked by the
   persona policy or Scope Guard. That is a restriction, never a site barrier.
 * ``not_observed`` means the bounded probe could not establish either.
@@ -26,6 +35,7 @@ from dataclasses import dataclass, field
 from playwright.async_api import Page
 
 from ..personas.schema import ActionType, AllowedKey
+from .actuator import ELEMENT_INDEX_JS, bounded_element_index
 from .executor import TaskExecutor
 from .fixtures import FixtureSite, ProbeRole
 from .models import (
@@ -59,7 +69,12 @@ _PROBE_ELEMENT_JS = """(selector) => {
   const visible = rect.width > 0 && rect.height > 0
     && style.visibility !== 'hidden' && style.display !== 'none';
   const text = (el.getAttribute('aria-label') || el.innerText || el.textContent || '').trim();
-  return { exists: true, visible: visible, has_text_alternative: text.length > 0 };
+  return { exists: true, visible: visible, has_text_alternative: text.length > 0,
+           element_index: """ + ELEMENT_INDEX_JS + """ };
+}"""
+_PROBE_FOCUS_ON_BODY_JS = """() => {
+  const el = document.activeElement;
+  return !el || el === document.body || el === document.documentElement;
 }"""
 _PROBE_FORM_JS = """(selectors) => {
   const read = (selector) => {
@@ -97,6 +112,7 @@ class ElementProbe:
     exists: bool = False
     visible: bool = False
     has_text_alternative: bool = False
+    element_index: int | None = None
 
     @property
     def confirmed_present(self) -> bool:
@@ -108,6 +124,7 @@ class PageState:
     page_id: str | None = None
     form_status: str | None = None
     values: dict[str, str] = field(default_factory=dict)
+    focus_on_body: bool = False
 
 
 class TrustedProbe:
@@ -119,13 +136,14 @@ class TrustedProbe:
 
     async def read_state(self) -> PageState:
         page_id = self._site.page_id_for_url(self._page.url)
+        focus_on_body = await self._page.evaluate(_PROBE_FOCUS_ON_BODY_JS) is True
         selectors = {
             "status": self._site.probes.get(ProbeRole.FORM_STATUS),
             "full_name": self._site.probes.get(ProbeRole.FORM_FIELD_FULL_NAME),
             "email": self._site.probes.get(ProbeRole.FORM_FIELD_EMAIL),
         }
         if selectors["status"] is None:
-            return PageState(page_id=page_id)
+            return PageState(page_id=page_id, focus_on_body=focus_on_body)
         raw = await self._page.evaluate(_PROBE_FORM_JS, selectors)
         values = {
             key: sanitize_text(raw[key], 80)
@@ -133,7 +151,8 @@ class TrustedProbe:
             if isinstance(raw.get(key), str) and raw[key]
         }
         status = raw.get("status") if isinstance(raw.get("status"), str) else None
-        return PageState(page_id=page_id, form_status=status, values=values)
+        return PageState(page_id=page_id, form_status=status, values=values,
+                         focus_on_body=focus_on_body)
 
     async def probe_element(self, role: ProbeRole) -> ElementProbe:
         selector = self._site.probes.get(role)
@@ -144,6 +163,7 @@ class TrustedProbe:
             exists=bool(raw.get("exists")),
             visible=bool(raw.get("visible")),
             has_text_alternative=bool(raw.get("has_text_alternative")),
+            element_index=bounded_element_index(raw.get("element_index")),
         )
 
 
@@ -304,29 +324,77 @@ def _focused_sequences(executor: TaskExecutor, name: str) -> list[int]:
     ]
 
 
-def _executed_key_sequences(executor: TaskExecutor, key: AllowedKey, after: int = 0) -> list[int]:
-    return [
-        event.sequence for event in executor.trace
-        if event.action == ActionType.KEY_PRESS.value
-        and event.outcome == ExecutionOutcome.EXECUTED
-        and event.parameters.get("key") == key.value
-        and event.sequence > after
-    ]
+_BODY = "document-body"
+_FOCUS_NEUTRAL_OBSERVATIONS = frozenset({
+    ActionType.OBSERVE_ARIA_SNAPSHOT.value, ActionType.OBSERVE_SCREENSHOT.value,
+})
 
 
-def _traversal_completed(executor: TaskExecutor) -> bool:
-    """Focus left the document or revisited a control after real Tab presses."""
-    if not _executed_key_sequences(executor, AllowedKey.TAB):
-        return False
-    seen: set[tuple] = set()
-    for _, data in executor.focus_states:
-        if data.get("is_body"):
-            return True
-        signature = (data.get("tag"), data.get("role"), data.get("name"))
-        if signature in seen:
-            return True
-        seen.add(signature)
-    return False
+def _focus_identity(data: dict) -> object | None:
+    """Document position of a focus reading (``_BODY`` for no control), else None."""
+    if data.get("is_body"):
+        return _BODY
+    return data.get("element_index")
+
+
+@dataclass(frozen=True)
+class _TabCycle:
+    """Stops of one unbroken, fully observed Tab cycle, and the events that show it."""
+
+    identities: frozenset
+    sequences: tuple[int, ...]
+
+
+def _completed_tab_cycle(executor: TaskExecutor, initial: PageState) -> _TabCycle | None:
+    """The first Tab cycle the trace proves, or None when the evidence is insufficient.
+
+    A chain starts at a known focus position (the trusted initial reading, or a
+    focus observation) and grows by exactly one executed Tab followed by one
+    trusted focus reading. Two Tabs without a reading (an unseen stop), any other
+    interaction (it may move focus or change the page) or a reading without a
+    document position breaks the chain. A viewport change keeps the position but
+    restarts the chain, because layout can change the Tab order. The cycle is
+    complete when a reading returns to a position already in the chain.
+    """
+    readings = dict(executor.focus_states)
+    chain: list[tuple[object, tuple[int, ...]]] = [(_BODY, ())] if initial.focus_on_body else []
+    pending_tabs: list[int] = []
+    for event in executor.trace:
+        if event.outcome != ExecutionOutcome.EXECUTED:
+            continue
+        if event.action == ActionType.KEY_PRESS.value and event.parameters.get("key") == AllowedKey.TAB.value:
+            pending_tabs.append(event.sequence)
+        elif event.action == ActionType.OBSERVE_FOCUS_STATE.value:
+            data = readings.get(event.sequence, {})
+            identity = _focus_identity(data)
+            stop = (identity, (*pending_tabs, event.sequence))
+            if identity is None:
+                chain = []
+            elif len(pending_tabs) == 1 and chain:
+                if any(identity == known for known, _ in chain):
+                    return _cycle_from(chain + [stop])
+                chain.append(stop)
+            elif not (not pending_tabs and chain and chain[-1][0] == identity):
+                chain = [stop]
+            pending_tabs = []
+        elif event.action in _FOCUS_NEUTRAL_OBSERVATIONS:
+            continue
+        elif event.action == ActionType.VIEWPORT_CONFIGURE.value and not pending_tabs and chain:
+            chain = [chain[-1]]
+        else:
+            chain, pending_tabs = [], []
+    return None
+
+
+def _cycle_from(chain: list[tuple[object, tuple[int, ...]]]) -> _TabCycle:
+    return _TabCycle(
+        identities=frozenset(identity for identity, _ in chain),
+        sequences=tuple(seq for _, sequences in chain for seq in sequences),
+    )
+
+
+def _focused_identities(executor: TaskExecutor) -> set:
+    return {_focus_identity(data) for _, data in executor.focus_states} - {None, _BODY}
 
 
 async def _find_barrier(
@@ -345,23 +413,28 @@ async def _find_barrier(
 
 
 async def _unreachable_barrier(task, executor, probe, initial, final) -> BarrierFinding | None:
-    if not _traversal_completed(executor):
+    if final.page_id != initial.page_id:
         return None
+    cycle = _completed_tab_cycle(executor, initial)
+    if cycle is None:
+        return None
+    focused_anywhere = _focused_identities(executor)
     for name, role in _required_targets(task):
-        if _focused_sequences(executor, name):
-            continue
         element = await probe.probe_element(role)
-        if not element.confirmed_present:
+        reached = element.element_index is not None and (
+            element.element_index in cycle.identities or element.element_index in focused_anywhere
+        )
+        same_name_focused = bool(_focused_sequences(executor, name))
+        if reached or same_name_focused:
+            continue  # reached, or a control with its name was: not a confirmed barrier
+        if not element.confirmed_present or element.element_index is None:
             return None
-        sequences = _executed_key_sequences(executor, AllowedKey.TAB) + [
-            seq for seq, _ in executor.focus_states
-        ]
         return BarrierFinding(
             kind=BarrierKind.CONTROL_NOT_KEYBOARD_REACHABLE,
-            evidence_sequences=tuple(sorted(sequences))[:MAX_EVIDENCE_SEQUENCES],
+            evidence_sequences=tuple(sorted(cycle.sequences))[:MAX_EVIDENCE_SEQUENCES],
             probe_confirmed=True,
             detail=(
-                f"Permitted Tab traversal completed without focusing '{name}', "
+                f"A complete, fully observed Tab cycle never focused '{name}', "
                 "and a trusted probe confirmed the control is present and visible."
             ),
         )
@@ -372,25 +445,26 @@ async def _inoperable_barrier(task, executor, probe, initial, final) -> BarrierF
     strategy = task.strategy
     if not isinstance(strategy, (NavigationStrategy, FormStrategy)):
         return None
-    name, role = _required_targets(task)[-1]
-    focused = _focused_sequences(executor, name)
-    if not focused:
-        return None
-    enter = _executed_key_sequences(executor, AllowedKey.ENTER, after=focused[0])
-    space = _executed_key_sequences(executor, AllowedKey.SPACE, after=focused[0])
-    if not (enter and space):
-        return None
     if final.page_id != initial.page_id or final.form_status != initial.form_status:
         return None
+    name, role = _required_targets(task)[-1]
     element = await probe.probe_element(role)
-    if not element.confirmed_present:
+    if not element.confirmed_present or element.element_index is None:
+        return None
+    on_target = [
+        record for record in executor.activations
+        if not record.on_body and record.element_index == element.element_index
+    ]
+    enter = [record.sequence for record in on_target if record.key == AllowedKey.ENTER]
+    space = [record.sequence for record in on_target if record.key == AllowedKey.SPACE]
+    if not (enter and space):
         return None
     return BarrierFinding(
         kind=BarrierKind.CONTROL_NOT_KEYBOARD_OPERABLE,
-        evidence_sequences=tuple(sorted(focused[:1] + enter + space))[:MAX_EVIDENCE_SEQUENCES],
+        evidence_sequences=tuple(sorted(enter + space))[:MAX_EVIDENCE_SEQUENCES],
         probe_confirmed=True,
         detail=(
-            f"'{name}' received keyboard focus and both Enter and Space were delivered, "
+            f"'{name}' held keyboard focus when Enter and when Space were delivered, "
             "but no state change occurred; a trusted probe confirmed the control is visible."
         ),
     )

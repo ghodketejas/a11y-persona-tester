@@ -108,6 +108,7 @@ class ActivationFacts:
     form_method: str = "get"
     form_target: str = ""
     submit_override_attr: bool = False
+    element_index: int | None = None
 
 
 def _allow(message: str = "Inside the approved task scope") -> GuardDecision:

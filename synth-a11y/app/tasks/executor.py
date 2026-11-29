@@ -36,7 +36,7 @@ from ..personas.schema import (
     ProposedAction,
 )
 from ..scanner.evidence import ensure_run_dir, safe_evidence_path
-from .actuator import PageGateway
+from .actuator import PageGateway, bounded_element_index
 from .models import (
     IMPLEMENTED_ACTIONS,
     INTERACTION_KINDS,
@@ -55,6 +55,7 @@ from .models import (
 from .sanitize import sanitize_text
 from .sandbox import DenialLog
 from .scope_guard import (
+    ActivationFacts,
     BudgetState,
     GuardDecision,
     SCOPE_LOCATION_DENIED,
@@ -141,11 +142,27 @@ class _ScopeBlocked(Exception):
         self.decision = decision
 
 
+@dataclass(frozen=True)
+class ActivationRecord:
+    """Which element held focus when an activation key was actually pressed.
+
+    Read by trusted code immediately before the press (the same read the Scope
+    Guard pre-flight uses), kept for verification only, never shown to a planner.
+    """
+
+    sequence: int
+    key: AllowedKey
+    on_body: bool
+    element_index: int | None
+
+
 @dataclass
 class _Performed:
     observation: ObservationPayload | None = None
     evidence: EvidenceReference | None = None
     summary: str | None = None
+    focus_index: int | None = None
+    activation: tuple[AllowedKey, ActivationFacts] | None = None
 
 
 @dataclass(frozen=True)
@@ -181,6 +198,7 @@ class TaskExecutor:
         self._trace: list[TraceEvent] = []
         self._observed: list[ObservedText] = []
         self._focus_states: list[tuple[int, dict]] = []
+        self._activations: list[ActivationRecord] = []
         self._evidence: list[EvidenceReference] = []
         self._counts = {"interactions": 0, "observations": 0, "denied": 0, "network": 0}
         self._terminal: TerminalStatus | None = None
@@ -218,7 +236,12 @@ class TaskExecutor:
 
     @property
     def focus_states(self) -> tuple[tuple[int, dict], ...]:
-        return tuple(self._focus_states)
+        """(sequence, focus data) per executed focus reading, incl. trusted ``element_index``."""
+        return tuple((sequence, dict(data)) for sequence, data in self._focus_states)
+
+    @property
+    def activations(self) -> tuple[ActivationRecord, ...]:
+        return tuple(self._activations)
 
     def elapsed_seconds(self) -> float:
         return max(0.0, self._clock() - self._started)
@@ -425,12 +448,19 @@ class TaskExecutor:
         return (None if location.allowed else SCOPE_LOCATION_DENIED), 0
 
     def _remember_observation(self, sequence: int, performed: _Performed) -> None:
+        if performed.activation is not None:
+            key, facts = performed.activation
+            self._activations.append(ActivationRecord(
+                sequence=sequence, key=key, on_body=facts.tag == "body",
+                element_index=facts.element_index,
+            ))
         observation = performed.observation
         if observation is None:
             return
         self._observed.append(ObservedText(sequence, observation.kind, observation.text))
         if observation.kind == ActionType.OBSERVE_FOCUS_STATE:
-            self._focus_states.append((sequence, dict(observation.data)))
+            data = {**observation.data, "element_index": performed.focus_index}
+            self._focus_states.append((sequence, data))
 
     def _append_event(
         self, snapshot: ActionProposal | None, began: float, outcome: ExecutionOutcome,
@@ -493,6 +523,7 @@ class TaskExecutor:
 
     async def _do_key_press(self, snapshot: ActionProposal) -> _Performed:
         key = snapshot.key
+        facts = None
         if key in _ACTIVATION_KEYS:
             facts = await self._gateway.read_activation_facts()
             decision = authorize_activation(self._scope, key, facts)
@@ -501,7 +532,8 @@ class TaskExecutor:
         await self._gateway.press_key(key)
         if key in _ACTIVATION_KEYS:
             await self._gateway.settle_after_interaction()
-        return _Performed(summary=f"Pressed {key.value}")
+        activation = (key, facts) if facts is not None else None
+        return _Performed(summary=f"Pressed {key.value}", activation=activation)
 
     async def _do_text_entry(self, snapshot: ActionProposal) -> _Performed:
         facts = await self._gateway.read_activation_facts()
@@ -525,7 +557,9 @@ class TaskExecutor:
         raw = await self._gateway.read_focus_state()
         data = _bounded_focus_data(raw)
         payload = ObservationPayload(ActionType.OBSERVE_FOCUS_STATE, text=_focus_text(data), data=data)
-        return _Performed(observation=payload, summary=sanitize_text(payload.text, MAX_SUMMARY_CHARS))
+        index = None if data["is_body"] else bounded_element_index(raw.get("element_index"))
+        return _Performed(observation=payload, summary=sanitize_text(payload.text, MAX_SUMMARY_CHARS),
+                          focus_index=index)
 
     async def _observe_screenshot(self, snapshot: ActionProposal) -> _Performed:
         evidence_id = f"shot-{snapshot.sequence}"
