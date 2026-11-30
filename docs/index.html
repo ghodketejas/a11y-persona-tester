@@ -78,13 +78,14 @@
       <h2>What this site is</h2>
       <p>
         This GitHub Pages site is the <strong>public project landing page</strong>.
-        The full scanner (FastAPI + Playwright) runs on your machine for now — GitHub Pages
-        only hosts static files and cannot execute the browser automation backend.
+        The full scanner (FastAPI + Playwright) runs on your machine. GitHub Pages
+        only hosts this static page and cannot execute the browser automation backend.
+        Nothing on this site is a live scan, a hosted API, or a published v1.0.0 release.
       </p>
     </section>
 
     <section class="panel">
-      <h2>Run the Milestone 1 app locally</h2>
+      <h2>Run the local app (v1.0.0 candidate)</h2>
       <pre>cd synth-a11y
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -103,8 +104,9 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000</pre>
     </section>
 
     <p class="note">
-      Scope note: the current MVP uses rule-based profiles and limited DOM/keyboard heuristics.
-      It is not WCAG certification and does not operate a real screen reader.
+      Scope note: the local app can run offline fixture scans, deterministic catalog tasks,
+      and an optional Gemini planner. This page does not run any of that. It is not WCAG
+      certification and does not operate a real screen reader.
     </p>
 
     <footer>© 2026 Synth A11y · Senior Design · University of Cincinnati</footer>

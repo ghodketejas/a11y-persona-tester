@@ -4,7 +4,7 @@
 
 Senior Design project that helps UX and accessibility teams find potential usability barriers early by evaluating websites through synthetic accessibility needs (keyboard, screen-reader compatibility heuristics, low-vision reflow) and turning evidence into actionable reports.
 
-> **Scope:** Version **0.9.0** keeps the local dashboard from 0.7.0 and adds an offline research evaluation of the reviewed fixtures, plus one small live keyboard sample. You can scan an authorized page or offline fixture, review personas, run a catalog task, read verified outcomes and evidence, compare stored records, reopen history, and export the saved report without calling the API by hand. Task runs still use offline synthetic fixtures only. Reporting does not start a browser or a model. This is not a real screen reader, not WCAG certification, and not a simulation of people with disabilities — it is an accessibility-testing approximation. Generic scans remain separate from persona task runs. Test-double results are not live model results.
+> **Scope:** Version **1.0.0** is a local release candidate of the same prototype: dashboard, offline scans, persona policy, catalog task runs, optional Gemini planning, and comparative reports. It is not a published GitHub release and not a hosted app. You can scan an authorized page or offline fixture, review personas, run a catalog task, read verified outcomes and evidence, compare stored records, reopen history, and export the saved report without calling the API by hand. Task runs still use offline synthetic fixtures only. Reporting does not start a browser or a model. This is not a real screen reader, not WCAG certification, and not a simulation of people with disabilities — it is an accessibility-testing approximation. Generic scans remain separate from persona task runs. Test-double results are not live model results. The Checkpoint 9 live sample is historical evidence, not something this release re-runs.
 
 **Links**
 - Landing page: [ghodketejas.github.io/a11y-persona-tester](https://ghodketejas.github.io/a11y-persona-tester/)
@@ -19,7 +19,7 @@ Senior Design project that helps UX and accessibility teams find potential usabi
 
 The scanner uses FastAPI + Playwright and must run on your machine. The GitHub Pages site is only a static landing page — it is not the running application.
 
-Requires **Python 3.11+** (verified on 3.12 / 3.13).
+Requires **Python 3.11+**. This candidate was installed and tested on Windows 11 (build 10.0.26300) with Python 3.13.0. GitHub Actions runs Ubuntu with Python 3.12. Python 3.11 and macOS were not re-run for 1.0.0. Linux commands below match the CI workflow; they were not repeated on a second local machine.
 
 ### Windows (PowerShell)
 
@@ -62,6 +62,36 @@ Open **http://127.0.0.1:8000** and run an offline fixture:
 
 Suggested target label: `Contact us`.
 
+Stop the server with Ctrl+C in that terminal. The app binds to loopback only (`127.0.0.1`). Do not pass `--host 0.0.0.0`.
+
+### No-key demonstration
+
+Leave `GEMINI_API_KEY` unset, or set it to an empty string in the shell before startup so a local `.env` cannot override it (`load_dotenv` does not override existing variables). Use a temporary database if you do not want to touch an existing `scan_results.db`:
+
+```powershell
+cd synth-a11y
+$env:GEMINI_API_KEY = ''
+$env:DATABASE_PATH = Join-Path $env:TEMP 'synth-a11y-demo.sqlite3'
+$env:EVIDENCE_DIR = Join-Path $env:TEMP 'synth-a11y-demo-evidence'
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+On http://127.0.0.1:8000, with planner **Deterministic**:
+
+| Step | Expected |
+|---|---|
+| Scan `demo://accessible`, target `Contact us` | Legacy 0, combined rows 0, axe violations 0 |
+| Scan `demo://inaccessible`, target `Contact us` | Legacy 7, combined rows 14, axe violations 6. Combined rows overlap across engines and are not unique violations |
+| Task `nav-contact-accessible` as `keyboard` | `success` |
+| Task `nav-contact-inaccessible` as `keyboard` | `accessibility_barrier` |
+| Task `form-request-accessible` as `keyboard` | `success` |
+| Task `info-hours-missing-information` as `keyboard` | `not_observed` |
+| Results report from those stored records | Priorities and exports come from the saved snapshot. Demo-scan pages and task-fixture pages are different fixture families, so their association is `no_link` |
+| History, then JSON / HTML / CSV | The download is the report that was on screen. Changing the checkbox selection turns export off until you generate again |
+| Restart the server with the same `DATABASE_PATH` | The scan, task run, and saved report are still listed |
+
+AI planner mode without a key is refused (HTTP 503) before a browser starts. An injected test double is not available from this dashboard. Do not describe a test-double run as a live model result. The Checkpoint 9 live keyboard sample is preserved as historical evidence; do not re-run it to refresh the numbers.
+
 ### Local dashboard
 
 Open http://127.0.0.1:8000. The header moves between six views. The page keeps what you already typed when you switch views, and the address bar hash (`#scan`, `#personas`, `#tasks`, `#results`, `#history`) is updated so Back returns to the previous view.
@@ -90,12 +120,12 @@ cd synth-a11y
 
 Tests stay offline: empty Gemini key, temp SQLite DB, temp evidence dir, controlled HTML fixtures only. No live Gemini or external-site calls: AI-planner tests use in-process test doubles and a mocked HTTP transport. URL/DNS safety tests use mocked resolvers (no live DNS).
 
-Reference result after the Gemini 3.5 Flash-Lite migration (Windows 11, build 10.0.26300, Python 3.13.0, v0.9.0): **830 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant), 1 Starlette `TestClient` warning, 317.08s. The same tree before the Checkpoint 9 edits was 819 passed, 1 skipped, 361.86s. Linux CI for the merged Checkpoint 8 commit `89c1719` (run `46317587321`) was 820 passed in 238.15s. The page does not use document-level overflow clipping to hide wide content. Dashboard axe found no violations; each view had one incomplete `color-contrast` result on the decorative `.logo-mark`, which is not counted as a pass. The declared colors `#0f5c3d` on `#e7f3ec` compute to about 7.04:1, and the mark is `aria-hidden`.
+Checkpoint 9 close-out on this Windows machine (build 10.0.26300, Python 3.13.0, v0.9.0): **830 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant), 1 Starlette `TestClient` warning, 317.08s. Merged Checkpoint 9 on `main` (`44376b7`, pull request #8) then passed Linux CI run `46330200057`: **831 passed, 1 warning**, 194.85s, no skip (the symlink test runs on Ubuntu). The page does not use document-level overflow clipping to hide wide content. Wide tables scroll inside their own regions. Dashboard axe found no violations; each view had one incomplete `color-contrast` result on the decorative `.logo-mark`, which is not counted as a pass. The declared colors `#0f5c3d` on `#e7f3ec` compute to about 7.04:1, and the mark is `aria-hidden`. A results table that used `aria-label` on a generic scroll `div` produced an extra incomplete `aria-prohibited-attr` finding; that wrapper is now `role="group"`, and the comparison view's remaining incomplete result is the logo mark. v1.0.0 candidate, clean virtualenv, same Windows machine, Python 3.13.0: **832 passed, 1 skipped**, 1 Starlette `TestClient` warning, 358.13s. The skip is the directory-symlink test. That run is two tests above the Checkpoint 9 Windows count: the public budget stays at the catalog defaults, and an evidence error must not store a local path.
 
 ### Optional Gemini (summary, persona drafts, AI task planner)
 
 1. Copy `synth-a11y/.env.example` to `synth-a11y/.env`.
-2. Set `GEMINI_API_KEY` in that file (never commit `.env`). The default model is `gemini-3.5-flash-lite`. Optional: `AGENT_GEMINI_MODEL` for the task planner only, and `AGENT_AI_DISABLED=1` to turn the planner off. A Gemini 2.5 Flash id still sends `thinkingBudget` 0. Gemini 3 ids send `thinkingLevel` `MINIMAL`, and the output cap adds 256 tokens so thinking does not use up the 256-token reply budget. The app does not switch models when a call fails. The published free tier is "free of charge," which is not a promise of quota. Free-tier prompts may be used to improve Google's products. Do not turn on billing from these instructions. A seven-task keyboard run on `gemini-3.5-flash-lite` used 74 provider calls. Five tasks matched the frozen reference. Accessible navigation was inconclusive (`not_observed`). Inaccessible navigation stopped on a provider server error and was not retried. Deterministic and test-double runs of all seven matched the reference labels.
+2. Set `GEMINI_API_KEY` in that file (never commit `.env`). The default model is `gemini-3.5-flash-lite`. Optional: `AGENT_GEMINI_MODEL` for the task planner only, and `AGENT_AI_DISABLED=1` to turn the planner off. A Gemini 2.5 Flash id still sends `thinkingBudget` 0. Gemini 3 ids send `thinkingLevel` `MINIMAL`, and the output cap adds 256 tokens so thinking does not use up the 256-token reply budget. The app does not switch models when a call fails. The published free tier is "free of charge," which is not a promise of quota. Free-tier prompts may be used to improve Google's products. Do not turn on billing from these instructions. This release does not call Gemini. The measured sample is in the section **What the tests show — and what they do not**.
 3. Restart the server. The app loads `.env` on startup and does **not** override variables already set in your shell.
 
 Without a key:
@@ -114,7 +144,8 @@ AI persona drafts are **never auto-activated** — accept them in the UI/API aft
 |---|---|
 | `Chromium is not installed` | `python -m playwright install chromium` |
 | PowerShell blocks `Activate.ps1` | Use `.\.venv\Scripts\python.exe ...` or `RUN_WINDOWS.bat` |
-| Port 8000 in use | Stop the other process or choose another `--port` |
+| Port 8000 in use | Stop the other process or choose another `--port` on `127.0.0.1` |
+| Server left running | Ctrl+C in the terminal that started uvicorn |
 | Private / localhost URL rejected | Expected — only public http(s) URLs or `demo://` fixtures |
 | AI summary / persona draft unavailable | Confirm `.env` under `synth-a11y/` and restart; or leave AI off |
 | AI planner option greyed out / HTTP 503 | Expected without a key; the dashboard shows the reason (`not_configured`, `disabled`, `misconfigured`) |
@@ -274,7 +305,7 @@ Without a key, or with `AGENT_AI_DISABLED=1` or an invalid model id, an AI reque
 | The persona's effective permissions and remaining budgets | Probe selectors, element identities, trusted pre-flight facts, local paths |
 | Observations the executor returned after persona **and** scope approval: accessibility-tree text (link targets replaced by `[same-site page]` / `[other address]`) and focus readings | Screenshots (only their byte size), page HTML, real data, credentials, the API key (sent only as an HTTPS header) |
 
-Requests go only to the reviewed endpoint `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`; the model id must match `[a-z0-9][a-z0-9.-]{0,63}`, so configuration cannot redirect them. The request uses Gemini structured output (`responseMimeType` + `responseSchema`), no tools, thinking disabled, and one candidate. There is no fallback to another model or provider.
+Requests go only to the reviewed endpoint `https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`; the model id must match `[a-z0-9][a-z0-9.-]{0,63}`, so configuration cannot redirect them. The request uses Gemini structured output (`responseMimeType` + `responseSchema`), no tools, and one candidate. Thinking follows the model id: Gemini 2.5 Flash sends `thinkingBudget` 0, and Gemini 3 ids, including the default `gemini-3.5-flash-lite`, send `thinkingLevel` `MINIMAL`. The output cap adds 256 tokens when thinking shares that cap. There is no fallback to another model or provider.
 
 ### Trust boundary
 
@@ -322,7 +353,11 @@ Task-run schema **1.1** is additive: `planner_mode` (`deterministic` or `ai`) an
 
 Automated tests never call a live provider. AI-mode tests use test doubles (`synth-a11y/tests/ai_fakes.py`, not reachable through the API) and the real Gemini adapter on a mocked HTTP transport. On 2026-11-29 the offline matrix was 21/21 for the deterministic planner and 21/21 for the observation-driven test double, on the seven reviewed tasks and three built-in profiles. The same double completed three layout variants where the scripted planner returned `not_observed`. This shows the integration and the guards work. **It does not measure what a real model can do.**
 
-A separate keyboard-only live sample on `gemini-3.5-flash-lite` covered the same seven tasks and used 74 provider calls. Exact agreement with the frozen reference was 5/7. Accessible navigation was inconclusive (`not_observed`). Inaccessible navigation ended `planner_error` after `PROVIDER_SERVER_ERROR` and was not rerun. Barrier precision and recall of 1.0 count only the four live runs that finished as `success` or `accessibility_barrier`. They leave out the provider failure and the inconclusive result, so they are not the overall score. The action traces for those first two live attempts were not saved and cannot be reconstructed. Later live runs store the full task-run document.
+A separate keyboard-only live sample, one attempt each for the same seven tasks on `gemini-3.5-flash-lite`, is historical Checkpoint 9 evidence. It was not repeated for 1.0.0. Exact status agreement with the frozen reference was **5/7** attempts. Excluding the provider failure, agreement was **5/6**. Two attempts were verified `success`, two were verified `accessibility_barrier`, two were `not_observed` (one of those matches the missing-information reference), and one was `planner_error`. Accessible navigation stayed `not_observed` (`TARGET_NOT_REACHED_UNCONFIRMED`) and is inconclusive. Inaccessible navigation ended `planner_error` / `PROVIDER_SERVER_ERROR` and was not rerun. Conditional barrier detection on the four runs that finished `success` or `accessibility_barrier` was TP=2, TN=2, FP=0, FN=0, so precision and recall are 1.0 **on that subset of 4 only**, not on all 7 attempts.
+
+That sample sent **74** evaluation calls. The provider reported 72,077 input tokens, 2,861 output tokens, and 74,938 total tokens. There were 3 provider errors and 2 retries, and no policy or scope denials. No cost was reported. Thinking-token counts were absent from the responses, which does not prove they were zero. An earlier successful smoke was separate: 2 calls and 1,301 reported total tokens. An earlier `gemini-2.5-flash` smoke returned HTTP 404 and is not part of the scored 7. AI Studio showed 76 requests for 3.5 Flash-Lite, including the smoke; that screenshot corroborates account usage and is not task-level proof.
+
+The live sample used a 210 second run ceiling, a 20 second per-call window, and a 12 request/minute pace. Catalog defaults stay 20 seconds per run and 10 seconds per call, with a 0.5 second rate-limit backoff. `POST /api/task-runs` accepts only `task_id`, `persona_id`, and optional `planner_mode`. It cannot set those research timings. Active provider time and pacing wait were recorded separately when the harness measured them. The first two live task-run traces were not persisted and cannot be reconstructed; their summary rows stay. Five later attempts have traces. Those files are private and are not in this repository.
 
 Repeat the offline matrix with a labels file you have already checked, and a new empty output folder:
 
@@ -338,8 +373,8 @@ $env:GEMINI_API_KEY = ''
 
 - The boundary between planner code and the executor is an API boundary inside one Python process, not memory isolation or a sandbox against malicious Python. The untrusted part is the model's output, which is handled purely as data; planner code is reviewed like the rest of the app.
 - Reviewed offline fixtures only. The AI planner does not make external sites safe to automate, and external task runs are still refused.
-- Provider latency counts toward the run budget, so slow live responses can end a run as `timeout`. Catalog tasks stay at 20 seconds. The paced live sample used a 210 second ceiling so a 12 request/minute pace can finish a 30-call run. Persona policy, the Scope Guard, and the verifier do not change with that ceiling.
-- Release packaging is still Checkpoint 10. The dashboard does not add a job queue, cancellation, or a live step stream.
+- Provider latency counts toward the run budget, so slow live responses can end a run as `timeout`. Catalog tasks stay at 20 seconds and the public planner budget stays at 10 seconds per call. The paced live sample used a 210 second ceiling and a 20 second per-call window so a 12 request/minute pace could finish a 30-call run. That change lived in the private harness, which copied the task limits in process. Persona policy, the Scope Guard, and the verifier do not change with that ceiling.
+- The dashboard does not add a job queue, cancellation, or a live step stream. v1.0.0 does not add an installer, a container deployment, or a public service.
 
 ### Planner boundary (audited, applies to both planners)
 
@@ -366,7 +401,7 @@ synth-a11y/               App (FastAPI, Playwright, personas, task runner + Scop
 synth-a11y/THIRD_PARTY_NOTICES.txt
 ```
 
-## Results reporting (0.6.0, shown in the 0.9.0 dashboard)
+## Results reporting (0.6.0, shown in the 1.0.0 dashboard)
 
 Checkpoint 7 turns stored scan reports and task-run records into a reproducible results report (report schema **1.0**, separate from scan schema 2.0 and task-run schema 1.1). Checkpoint 8 displays that report and adds a bounded read-only list of saved snapshots. It does not change dedup, priority, or metric rules.
 
@@ -411,7 +446,7 @@ Checkpoint 7 turns stored scan reports and task-run records into a reproducible 
 
 ### Offline reproducibility
 
-Reporting aggregates existing stored records and reviewed fixtures. Automated tests cover normalization, dedup/priority/links, metrics/comparisons, export safety, API bounds and an end-to-end offline sample. The Checkpoint 9 offline matrix is the measured test-double and deterministic result for 0.9.0. The live keyboard sample is a separate cohort and is not a test-double result.
+Reporting aggregates existing stored records and reviewed fixtures. Automated tests cover normalization, dedup/priority/links, metrics/comparisons, export safety, API bounds and an end-to-end offline sample. The Checkpoint 9 offline matrix is the measured test-double and deterministic result (21/21 and 21/21). The live keyboard sample is a separate cohort and is not a test-double result. Older saved reports keep the `app_version` they were generated with.
 
 ## Current capabilities
 
@@ -431,6 +466,16 @@ Reporting aggregates existing stored records and reviewed fixtures. Automated te
 
 Only scan sites you own or are authorized to test. Do not use real credentials, payment flows, or sensitive private data. Findings are limited automated heuristics for further investigation — **not** WCAG certification. Do not treat synthetic personas as simulations of real people with disabilities.
 
+## Release status (v1.0.0 candidate)
+
+This tree is a **local release candidate**. It is not a GitHub Release, not a git tag, and not permission to deploy. The GitHub Pages site is a static landing page. The FastAPI app runs on your machine.
+
+Publishing still needs a merged pull request, a green post-merge CI run on that merge commit, and a separate decision to tag. There is no project-wide license file in the repository. Vendored axe-core 4.14.1 is MPL-2.0 (`synth-a11y/THIRD_PARTY_NOTICES.txt` and `app/vendor/axe-core/`). Other dependencies keep the licenses of their own distributions. This note is not a license grant.
+
+Scan schema **2.0**, task-run schema **1.1**, and report schema **1.0** are unchanged. Records written by 0.4.0 through 0.9.0 still load when they pass the same validators.
+
+AI assistance was used to implement and review Checkpoints 2 through 10. That fact stays in the project handoff for the later ethics assignment. Git history does not add an automated co-author trailer for that assistance.
+
 ## Course note
 
-University of Cincinnati Senior Design · Synth A11y. Add teammates as GitHub collaborators on this repository.
+University of Cincinnati Senior Design · Tejas Ghodke and Sarvesh Pol · Synth A11y. Add teammates as GitHub collaborators on this repository. Advisor confirmation is still outstanding.

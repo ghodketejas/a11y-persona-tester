@@ -75,11 +75,29 @@ def test_public_summary_does_not_leak_probe_selectors_or_script():
 
 def test_task_run_request_accepts_only_identifiers():
     TaskRunRequest(task_id="nav-contact-accessible", persona_id="keyboard")
-    for extra in ("url", "scope", "capabilities", "selector", "success_conditions"):
+    for extra in (
+        "url", "scope", "capabilities", "selector", "success_conditions",
+        "max_elapsed_seconds", "limits", "per_call_timeout_seconds", "budget",
+    ):
         with pytest.raises(ValidationError):
             TaskRunRequest.model_validate(
-                {"task_id": "nav-contact-accessible", "persona_id": "keyboard", extra: "x"}
+                {"task_id": "nav-contact-accessible", "persona_id": "keyboard", extra: 210}
             )
+
+
+def test_catalog_defaults_are_not_the_research_timing():
+    """The 210s / 20s live sample is an in-process harness change, not an API setting."""
+    from app.agent.session import PlanningBudget
+    from app.tasks.catalog import list_tasks
+    from app.tasks.runner import AI_PLANNING_BUDGET
+
+    assert AI_PLANNING_BUDGET == PlanningBudget()
+    assert AI_PLANNING_BUDGET.per_call_timeout_seconds == 10.0
+    assert AI_PLANNING_BUDGET.rate_limit_backoff_seconds == 0.5
+    assert AI_PLANNING_BUDGET.max_calls == 30
+    tasks = list(list_tasks())
+    assert tasks
+    assert all(task.limits.max_elapsed_seconds == 20.0 for task in tasks)
 
 
 @pytest.mark.parametrize("bad", [{"task_id": 5, "persona_id": "keyboard"},

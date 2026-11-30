@@ -45,7 +45,7 @@ def test_health():
     payload = response.json()
     assert payload["ok"] is True
     assert payload["app"] == "Synth A11y"
-    assert payload["version"] == "0.9.0"
+    assert payload["version"] == "1.0.0"
     assert DEMO_URL in payload["fixtures"]
     assert DEMO_ACCESSIBLE in payload["fixtures"]
 
@@ -145,7 +145,7 @@ def test_demo_scan_legacy_baseline():
     assert result["ai_status"] == "not_requested"
     assert result["ai_summary"] is None
     assert result["schema_version"] == "2.0"
-    assert result["app_version"] == "0.9.0"
+    assert result["app_version"] == "1.0.0"
     assert client.get("/api/scans/" + result["id"]).status_code == 200
     assert any(x["id"] == result["id"] for x in client.get("/api/scans").json())
 
@@ -627,6 +627,26 @@ async def test_keyboard_probe_failure_never_reports_ok():
     )
     assert report["engines"]["keyboard"]["status"] == "error"
     assert report["engines"]["keyboard"]["status"] != "ok"
+
+
+@pytest.mark.asyncio
+async def test_screenshot_failure_does_not_store_a_local_path(tmp_path, monkeypatch):
+    from app.scanner.evidence import _shot, ensure_run_dir
+
+    monkeypatch.setenv("EVIDENCE_DIR", str(tmp_path / "evidence"))
+
+    class FailingPage:
+        async def screenshot(self, **_kwargs):
+            raise OSError(r"C:\Users\someone\OneDrive - Capstone\evidence\overview.png")
+
+    run_dir = ensure_run_dir("a" * 32)
+    item = await _shot(FailingPage(), run_dir, "overview")
+    assert item["status"] == "error"
+    assert item["rel_path"] is None
+    assert "Users" not in item["reason"]
+    assert "OneDrive" not in item["reason"]
+    assert "\\" not in item["reason"]
+    assert item["reason"] == "Evidence file could not be written"
 
 
 def test_evidence_rejects_resolved_path_outside_storage(tmp_path, monkeypatch):
