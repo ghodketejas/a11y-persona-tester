@@ -48,7 +48,10 @@ SYNTHETIC_ORIGIN = "https://task-fixtures.invalid"
 MAX_TRACE_EVENTS = 200
 MAX_EVIDENCE_ITEMS = 6
 MAX_TOTAL_STEPS = 60
-MAX_ELAPSED_SECONDS = 30
+# Catalog tasks keep the 20s default. The ceiling is 210s so a paced live
+# run (12 requests/minute, 30 calls) can finish. Scope, persona policy, and
+# the verifier do not change with this number.
+MAX_ELAPSED_SECONDS = 210
 MAX_OPERATION_TIMEOUT_SECONDS = 5.0
 MAX_OBSERVATION_CHARS = 4000
 
@@ -728,6 +731,7 @@ class AgentUsage(BaseModel):
     input_tokens: NonNegativeInt | None = None
     output_tokens: NonNegativeInt | None = None
     total_tokens: NonNegativeInt | None = None
+    thoughts_tokens: NonNegativeInt | None = None
     note: Literal["Provider-reported token counts; null means not reported. Not a cost figure."] = (
         "Provider-reported token counts; null means not reported. Not a cost figure."
     )

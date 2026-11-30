@@ -88,6 +88,7 @@ class SessionStats:
     input_tokens: int | None = None
     output_tokens: int | None = None
     total_tokens: int | None = None
+    thoughts_tokens: int | None = None
     provider_elapsed_ms: int = 0
 
     def record_rejection(self, reason_code: str) -> None:
@@ -108,6 +109,7 @@ class SessionStats:
         self.input_tokens = _add_optional(self.input_tokens, usage.input_tokens)
         self.output_tokens = _add_optional(self.output_tokens, usage.output_tokens)
         self.total_tokens = _add_optional(self.total_tokens, usage.total_tokens)
+        self.thoughts_tokens = _add_optional(self.thoughts_tokens, usage.thoughts_tokens)
 
 
 def _add_optional(total: int | None, value: int | None) -> int | None:

@@ -13,7 +13,7 @@ from typing import Mapping
 
 from .gemini import GeminiPlanningProvider, is_valid_model_id
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 STATUS_READY = "ready"
 STATUS_NOT_CONFIGURED = "not_configured"
 STATUS_DISABLED = "disabled"

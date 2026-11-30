@@ -240,7 +240,8 @@ def build_results_report(request: ReportRequest) -> dict[str, Any]:
         "limitations": list(REPORT_LIMITATIONS),
         "dedup_rule": (
             "Groups share a structured JSON identity over kind, engine, rule_id, "
-            "page_key (path+query, no fragment), and target_digest (SHA-256 of the "
+            "page_key (path plus the raw query, no fragment; order and encoding "
+            "are not normalized), and target_digest (SHA-256 of the "
             "full selector or barrier target — never a truncated selector prefix). "
             "Title, severity and WCAG tags alone never merge findings. Uncertain "
             "targets stay distinct."

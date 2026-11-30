@@ -559,6 +559,23 @@ def test_export_keeps_the_original_report_and_does_not_repeat(browser_page):
     page.route("**/api/reports/**", fail_export)
     page.locator("#report-export-json").click()
     page.wait_for_function(
-        "() => document.getElementById('report-status').textContent.includes('did not reach the server')"
+        "() => document.getElementById('report-status').textContent.includes('Whether the server received it is unknown')"
+    )
+    assert page.locator("#report-export-json").is_enabled()
+
+    page.unroute("**/api/reports/**")
+    page.evaluate(
+        """() => {
+          window.fetch = async () => ({
+            ok: true,
+            status: 200,
+            headers: {get: () => ''},
+            blob: async () => { throw new Error('body-unread'); }
+          });
+        }"""
+    )
+    page.locator("#report-export-json").click()
+    page.wait_for_function(
+        "() => document.getElementById('report-status').textContent.includes('could not read the downloaded file')"
     )
     assert page.locator("#report-export-json").is_enabled()

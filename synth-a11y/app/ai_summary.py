@@ -4,12 +4,14 @@ Untrusted page content is treated strictly as evidence, never instructions.
 import os
 import httpx
 
+from .agent.gemini import text_generation_config, visible_part_text
+
 
 async def summarize(result: dict) -> tuple[str | None, str]:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return None, "not_configured"
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     findings = [
         {"category": i["id"], "impact": i["impact"], "title": i["title"]}
         for i in result["issues"][:25]
@@ -28,11 +30,14 @@ async def summarize(result: dict) -> tuple[str | None, str]:
             response = await client.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                json={"contents": [{"parts": [{"text": prompt}]}]},
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": text_generation_config(model, 1024, temperature=0, json_mime=False),
+                },
             )
             response.raise_for_status()
             parts = response.json()["candidates"][0]["content"]["parts"]
-            text = "\n".join(p.get("text", "") for p in parts).strip()
+            text = visible_part_text(parts)
             return text[:3500] or None, "generated"
     except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
         return None, f"unavailable ({type(exc).__name__})"

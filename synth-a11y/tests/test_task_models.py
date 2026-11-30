@@ -118,6 +118,9 @@ def test_limits_are_bounded():
         TaskLimits(max_total_steps=10_000)
     with pytest.raises(ValidationError):
         TaskLimits(max_elapsed_seconds=3600)
+    assert TaskLimits(max_elapsed_seconds=210).max_elapsed_seconds == 210
+    with pytest.raises(ValidationError):
+        TaskLimits(max_elapsed_seconds=211)
     with pytest.raises(ValidationError):
         TaskLimits(max_elapsed_seconds=1.0, per_operation_timeout_seconds=2.0)
 

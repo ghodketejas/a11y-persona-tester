@@ -118,7 +118,7 @@ def test_health_and_catalog_report_planner_readiness_without_secrets(monkeypatch
         assert DECOY_KEY not in response.text
     catalog = client.get("/api/tasks").json()
     assert catalog["planner_modes"]["ai"]["status"] == "ready"
-    assert catalog["planner_modes"]["ai"]["model"] == "gemini-2.5-flash"
+    assert catalog["planner_modes"]["ai"]["model"] == "gemini-3.5-flash-lite"
 
 
 # --- persistence and display of AI records ---------------------------------------------------------------

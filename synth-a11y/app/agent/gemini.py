@@ -4,9 +4,11 @@ The endpoint is a reviewed constant; only a pattern-checked model id is
 substituted into it, so configuration cannot redirect requests elsewhere. The
 request carries the trusted policy as ``systemInstruction``, the planner input as
 the only user content, Gemini structured output (``responseMimeType`` +
-``responseSchema``), no tools and thinking disabled. The response body is read
-with a hard size cap; error bodies are never read or echoed. Live behaviour has
-not been verified in automated tests (they use ``httpx.MockTransport``).
+``responseSchema``), and no tools. Thinking follows the configured model:
+Gemini 2.5 Flash uses ``thinkingBudget`` 0, and Gemini 3.5 Flash-Lite uses
+``thinkingLevel`` ``MINIMAL``. Where thinking shares the output cap, the request
+keeps the reply budget and adds a reserve. Error bodies are never read or
+echoed. There is no fallback model. Automated tests use ``httpx.MockTransport``.
 """
 from __future__ import annotations
 
@@ -42,6 +44,10 @@ from .provider import (
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 MODEL_ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9.\-]{0,63}")
 MAX_ENVELOPE_BYTES = 65_536
+# Visible structured reply. Thinking tokens, when the model cannot disable them,
+# are added on top so they do not consume this budget.
+REPLY_TOKEN_BUDGET = 256
+THINKING_TOKEN_RESERVE = 256
 _BLOCKED_FINISH_REASONS = frozenset(
     {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "LANGUAGE"}
 )
@@ -57,6 +63,54 @@ _STATUS_ERRORS = {
 
 def is_valid_model_id(model_id: object) -> bool:
     return isinstance(model_id, str) and MODEL_ID_PATTERN.fullmatch(model_id) is not None
+
+
+def thinking_config(model_id: str) -> dict:
+    """Thinking settings the configured model accepts. Never substitutes another model.
+
+    Gemini 2.5 Flash and Flash-Lite accept ``thinkingBudget`` 0. Gemini 2.5 Pro
+    cannot disable thinking; its minimum budget is 128. Gemini 3 models reject
+    ``thinkingBudget`` 0 and take ``thinkingLevel`` instead. Anything else keeps
+    the 2.5 Flash request so older explicit ids do not gain a new field.
+    """
+    if model_id == "gemini-2.5-pro" or model_id.startswith("gemini-2.5-pro-"):
+        return {"thinkingBudget": 128}
+    if model_id.startswith("gemini-3."):
+        return {"thinkingLevel": "MINIMAL"}
+    return {"thinkingBudget": 0}
+
+
+def output_token_cap(model_id: str, reply_budget: int) -> int:
+    """HTTP ``maxOutputTokens``, including a reserve when thinking shares that cap."""
+    if not is_valid_model_id(model_id) or thinking_config(model_id).get("thinkingBudget") == 0:
+        return reply_budget
+    return reply_budget + THINKING_TOKEN_RESERVE
+
+
+def text_generation_config(model_id: str, reply_budget: int, *, temperature: float, json_mime: bool) -> dict:
+    """Generation settings for summary and persona calls. The model id is not changed."""
+    config = {
+        "temperature": temperature,
+        "maxOutputTokens": output_token_cap(model_id, reply_budget),
+    }
+    if is_valid_model_id(model_id):
+        config["thinkingConfig"] = thinking_config(model_id)
+    if json_mime:
+        config["responseMimeType"] = "application/json"
+    return config
+
+
+def visible_part_text(parts: object) -> str:
+    """Join answer text. Thought parts are not treated as the answer."""
+    if not isinstance(parts, list):
+        return ""
+    texts = []
+    for part in parts:
+        if not isinstance(part, dict) or part.get("thought") is True:
+            continue
+        if isinstance(part.get("text"), str):
+            texts.append(part["text"])
+    return "\n".join(texts).strip()
 
 
 def to_gemini_schema(schema: dict) -> dict:
@@ -113,24 +167,24 @@ class GeminiPlanningProvider:
     async def _post(self, request: ProviderRequest) -> bytes:
         headers = {"x-goog-api-key": self._api_key, "Content-Type": "application/json"}
         timeout = httpx.Timeout(request.timeout_seconds)
-        body = build_request_body(request)
+        body = build_request_body(request, self.model_id)
         async with httpx.AsyncClient(transport=self._transport, timeout=timeout, follow_redirects=False) as client:
             async with client.stream("POST", self.endpoint, headers=headers, json=body) as response:
                 raise_for_status(response.status_code)
                 return await read_bounded(response, MAX_ENVELOPE_BYTES)
 
 
-def build_request_body(request: ProviderRequest) -> dict:
+def build_request_body(request: ProviderRequest, model_id: str) -> dict:
     return {
         "systemInstruction": {"parts": [{"text": request.system_instruction}]},
         "contents": [{"role": "user", "parts": [{"text": request.payload_json}]}],
         "generationConfig": {
             "candidateCount": 1,
             "temperature": 0,
-            "maxOutputTokens": request.max_output_tokens,
+            "maxOutputTokens": output_token_cap(model_id, request.max_output_tokens),
             "responseMimeType": "application/json",
             "responseSchema": to_gemini_schema(dict(request.response_schema)),
-            "thinkingConfig": {"thinkingBudget": 0},
+            "thinkingConfig": thinking_config(model_id),
         },
     }
 
@@ -222,4 +276,5 @@ def parse_usage(metadata: object) -> ProviderUsage:
         input_tokens=bounded_token_count(metadata.get("promptTokenCount")),
         output_tokens=bounded_token_count(metadata.get("candidatesTokenCount")),
         total_tokens=bounded_token_count(metadata.get("totalTokenCount")),
+        thoughts_tokens=bounded_token_count(metadata.get("thoughtsTokenCount")),
     )

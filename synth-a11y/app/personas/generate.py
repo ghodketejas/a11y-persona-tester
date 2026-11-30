@@ -15,6 +15,7 @@ from uuid import uuid4
 
 import httpx
 
+from ..agent.gemini import text_generation_config, visible_part_text
 from .builtins import get_builtin
 from .library import save_generated_draft
 from .policy import capabilities_are_subset, validate_profile_invariants
@@ -84,11 +85,9 @@ class GeminiPersonaGenerator:
                 },
                 json={
                     "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {
-                        "temperature": 0.2,
-                        "maxOutputTokens": 1024,
-                        "responseMimeType": "application/json",
-                    },
+                    "generationConfig": text_generation_config(
+                        self._model, 1024, temperature=0.2, json_mime=True
+                    ),
                 },
             )
             if response.status_code in {401, 403}:
@@ -98,7 +97,7 @@ class GeminiPersonaGenerator:
             response.raise_for_status()
             payload = response.json()
             parts = payload["candidates"][0]["content"]["parts"]
-            text = "\n".join(p.get("text", "") for p in parts).strip()
+            text = visible_part_text(parts)
             if not text:
                 raise GenerationError("empty_response", STATUS_UNAVAILABLE)
             return text[:MAX_OUTPUT_CHARS]
@@ -336,7 +335,7 @@ async def generate_persona_draft(
     if generator is None and not api_key:
         return None, STATUS_NOT_CONFIGURED, "missing_api_key"
 
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     client: PersonaGenerator = generator or GeminiPersonaGenerator(api_key, model)
     prompt = build_generation_prompt(request)
 

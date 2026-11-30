@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from ..tasks.models import TaskRunRecord, TerminalStatus
 from .contracts import MAX_FINDINGS
@@ -50,20 +50,13 @@ def _sha256_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def _canonicalize_query(query: str) -> str:
-    """Stable query encoding: keep all params, sort by name then value."""
-    if not query:
-        return ""
-    pairs = parse_qsl(query, keep_blank_values=True)
-    pairs.sort(key=lambda item: (item[0], item[1]))
-    return urlencode(pairs, doseq=True)
-
-
 def normalize_page_key(url: str | None) -> str:
-    """Stable page identity: scheme/host/path/query; fragment dropped.
+    """Page identity: scheme, host, path, and the raw query. Fragment dropped.
 
-    Query parameters are preserved (sorted for stability). Path distinctions
-    including trailing slash are preserved. Empty/unknown stays explicit.
+    Parameter order and percent-encoding are preserved. Sorting or re-encoding
+    would merge URLs a server can treat as different, including repeated
+    parameters and ``+`` versus ``%20``. Path text, including a trailing
+    slash, is preserved. Empty or unknown input stays explicit.
     """
     text = (url or "").strip()
     if not text:
@@ -77,9 +70,8 @@ def normalize_page_key(url: str | None) -> str:
             return f"raw:{text}"
         return f"rawsha256:{_sha256_text(text)}"
     path = parts.path or ""
-    query = _canonicalize_query(parts.query)
-    # Keep path exactly (including trailing slash); only drop the fragment.
-    return urlunsplit((parts.scheme, parts.netloc, path, query, ""))
+    # Keep the query bytes as written. Drop only the fragment.
+    return urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
 
 
 def _wcag_criteria(issue: dict[str, Any]) -> tuple[str, ...]:

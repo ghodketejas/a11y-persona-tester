@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..personas import PERSONAS
 
 SCHEMA_VERSION = "2.0"
-APP_VERSION = "0.7.0"
+APP_VERSION = "0.9.0"
 
 # Legacy finding ids that may overlap with axe rules. We never merge them into
 # one finding; counts stay separate by source to avoid double-count confusion.
