@@ -250,7 +250,7 @@
   function dataTable(caption, headers, rows, limit) {
     const total = rows.length;
     const visible = limit && total > limit ? rows.slice(0, limit) : rows;
-    const wrap = el('div', {className: 'table-scroll', attrs: {tabindex: '0'}});
+    const wrap = el('div', {className: 'table-scroll', attrs: {tabindex: '0', role: 'group'}});
     wrap.setAttribute('aria-label', caption);
     const table = el('table');
     table.append(el('caption', {text: caption}));

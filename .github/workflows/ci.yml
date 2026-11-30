@@ -43,6 +43,11 @@ jobs:
         env:
           DATABASE_PATH: ${{ runner.temp }}/synth-a11y-ci-scans.sqlite3
           EVIDENCE_DIR: ${{ runner.temp }}/synth-a11y-ci-evidence
-          # Ensure Gemini is never required in CI.
+          # Blank before pytest imports the app. Empty values block .env injection
+          # and keep shell model overrides out of the suite.
           GEMINI_API_KEY: ""
+          GEMINI_MODEL: ""
+          AGENT_GEMINI_MODEL: ""
+          AGENT_AI_DISABLED: ""
+          PERSONA_AI_DISABLED: ""
         run: python -m pytest -q

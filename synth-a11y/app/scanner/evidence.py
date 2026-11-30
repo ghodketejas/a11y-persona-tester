@@ -11,10 +11,27 @@ from playwright.async_api import Page, Error as PlaywrightError
 _SAFE_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 _MAX_SCREENSHOTS = 6
 _MAX_BYTES = 2_500_000
+# These messages contain no paths. Anything else is replaced so a failed
+# screenshot cannot echo a local directory, a username, or a secret.
+_SAFE_VALUE_ERRORS = frozenset({
+    "Evidence path escapes storage root",
+    "Invalid evidence run id",
+    "Invalid evidence identifiers",
+    "Invalid evidence file name",
+})
 
 
 def evidence_root() -> Path:
     return Path(os.getenv("EVIDENCE_DIR", "evidence")).resolve()
+
+
+def client_safe_detail(exc: BaseException) -> str:
+    """A short reason safe to store in a scan report. Never the raw exception text."""
+    if isinstance(exc, ValueError) and str(exc) in _SAFE_VALUE_ERRORS:
+        return str(exc)
+    if isinstance(exc, OSError):
+        return "Evidence file could not be written"
+    return "Evidence capture failed"
 
 
 def is_safe_id(value: str) -> bool:
@@ -90,7 +107,7 @@ async def _shot(page: Page, run_dir: Path, evidence_id: str, full_page: bool = F
         return {
             "id": evidence_id,
             "status": "error",
-            "reason": str(exc)[:200],
+            "reason": client_safe_detail(exc),
             "rel_path": None,
         }
 
@@ -104,7 +121,7 @@ async def capture_evidence(page: Page, run_id: str, reflow: dict | None = None) 
         return [{
             "id": "evidence-root",
             "status": "error",
-            "reason": str(exc)[:200],
+            "reason": client_safe_detail(exc),
             "rel_path": None,
         }]
 
@@ -124,7 +141,7 @@ async def capture_evidence(page: Page, run_id: str, reflow: dict | None = None) 
             items.append({
                 "id": "reflow-320",
                 "status": "error",
-                "reason": str(exc)[:200],
+                "reason": client_safe_detail(exc),
                 "rel_path": None,
             })
 

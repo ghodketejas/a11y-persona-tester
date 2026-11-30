@@ -445,6 +445,10 @@ def test_task_report_history_and_snapshot_export(browser_page, monkeypatch):
     assert calls["n"] == 0
     task_axe = _axe(page)
     _assert_clean(task_axe, "comparison")
+    incomplete_ids = {item["id"] for item in task_axe["incomplete"]}
+    assert incomplete_ids <= {"color-contrast"}
+    scroll = page.locator(".table-scroll").first
+    assert scroll.get_attribute("role") == "group"
     _shot(page, "comparison-desktop.png")
     page.set_viewport_size({"width": 320, "height": 700})
     _assert_no_page_overflow(page, "comparison 320")

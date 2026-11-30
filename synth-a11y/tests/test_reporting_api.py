@@ -38,7 +38,7 @@ async def test_generate_report_from_stored_runs_and_export(monkeypatch):
     assert generated.status_code == 200
     body = generated.json()
     assert body["schema_version"] == "1.0"
-    assert body["app_version"] == "0.9.0"
+    assert body["app_version"] == "1.0.0"
     assert scan_id in body["selection"]["loaded_scan_ids"]
     assert record.run_id in body["selection"]["loaded_task_run_ids"]
     assert body["metrics"]["completion"]["denominator"] == 1
@@ -122,7 +122,7 @@ def test_rejects_oversized_and_invalid_bodies():
 
 def test_health_advertises_reporting_contract():
     health = client.get("/api/health").json()
-    assert health["version"] == "0.9.0"
+    assert health["version"] == "1.0.0"
     assert health["reporting"]["schema_version"] == "1.0"
     assert health["reporting"]["import"] == "deferred"
 
@@ -168,4 +168,4 @@ def test_ui_includes_results_reporting_controls():
     assert page.status_code == 200
     assert "History and exports" in page.text
     assert "report-generate-btn" in page.text
-    assert "v0.9.0" in page.text
+    assert "v1.0.0" in page.text
