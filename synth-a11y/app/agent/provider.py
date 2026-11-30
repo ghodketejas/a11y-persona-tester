@@ -63,10 +63,14 @@ class ProviderUsage:
     input_tokens: int | None = None
     output_tokens: int | None = None
     total_tokens: int | None = None
+    thoughts_tokens: int | None = None
 
     @property
     def reported(self) -> bool:
-        return any(value is not None for value in (self.input_tokens, self.output_tokens, self.total_tokens))
+        return any(
+            value is not None
+            for value in (self.input_tokens, self.output_tokens, self.total_tokens, self.thoughts_tokens)
+        )
 
     def bounded(self) -> ProviderUsage:
         """The same counts with any implausible value (negative, bool, huge, non-int) treated as not reported."""
@@ -74,6 +78,7 @@ class ProviderUsage:
             input_tokens=bounded_token_count(self.input_tokens),
             output_tokens=bounded_token_count(self.output_tokens),
             total_tokens=bounded_token_count(self.total_tokens),
+            thoughts_tokens=bounded_token_count(self.thoughts_tokens),
         )
 
 

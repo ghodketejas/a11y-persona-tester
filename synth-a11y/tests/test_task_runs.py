@@ -56,7 +56,7 @@ async def test_task_persona_matrix(task_id, persona_id):
     record = await run_task(task_id, persona_id, persist=storage.save_task_run)
     outcome = record.outcome
     assert outcome.status.value == EXPECTED[task_id], (task_id, persona_id, outcome.reason_code)
-    assert record.mode == "offline_fixture" and record.app_version == "0.7.0"
+    assert record.mode == "offline_fixture" and record.app_version == "0.9.0"
     trace = record.trace
     assert [e.sequence for e in trace] == list(range(1, len(trace) + 1))
     assert record.counts.total_steps == len(trace) > 0
@@ -434,12 +434,12 @@ async def test_evidence_requires_persona_and_scope_permission_at_serve_time():
 
 def test_health_reports_version_and_runner_mode():
     health = client.get("/api/health").json()
-    assert health["version"] == "0.7.0" and health["task_runner"]["external_runs"] == "refused"
+    assert health["version"] == "0.9.0" and health["task_runner"]["external_runs"] == "refused"
 
 
 def test_legacy_endpoints_and_history_are_unaffected_by_task_runs():
     scan = client.post("/api/scans", json={"url": "demo://accessible", "task_target": "Contact us", "use_ai": False})
-    assert scan.status_code == 200 and scan.json()["app_version"] == "0.7.0"
+    assert scan.status_code == 200 and scan.json()["app_version"] == "0.9.0"
     client.post("/api/task-runs", json={"task_id": "nav-contact-accessible", "persona_id": "keyboard"})
     scans = client.get("/api/scans").json()
     assert len(scans) == 1 and scans[0]["url"] == "demo://accessible"

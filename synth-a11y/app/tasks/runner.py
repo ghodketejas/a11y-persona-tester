@@ -390,6 +390,7 @@ def _agent_metadata(state: _RunState, outcome: VerifiedOutcome) -> AgentRunMetad
         usage=AgentUsage(
             reported_calls=stats.usage_reported_calls, input_tokens=stats.input_tokens,
             output_tokens=stats.output_tokens, total_tokens=stats.total_tokens,
+            thoughts_tokens=stats.thoughts_tokens,
         ),
         budget=AgentBudgetSnapshot(
             max_calls=budget.max_calls, max_transient_retries=budget.max_transient_retries,

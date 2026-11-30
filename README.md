@@ -4,7 +4,7 @@
 
 Senior Design project that helps UX and accessibility teams find potential usability barriers early by evaluating websites through synthetic accessibility needs (keyboard, screen-reader compatibility heuristics, low-vision reflow) and turning evidence into actionable reports.
 
-> **Scope:** Version **0.7.0** is the local dashboard for the workflows already built in 0.3.0–0.6.0. You can scan an authorized page or offline fixture, review personas, run a catalog task, read verified outcomes and evidence, compare stored records, reopen history, and export the saved report without calling the API by hand. Task runs still use offline synthetic fixtures only. Reporting does not start a browser or a model. This is not a real screen reader, not WCAG certification, and not a simulation of people with disabilities — it is an accessibility-testing approximation. Generic scans remain separate from persona task runs. Live model evaluation is not part of this version.
+> **Scope:** Version **0.9.0** keeps the local dashboard from 0.7.0 and adds an offline research evaluation of the reviewed fixtures, plus one small live keyboard sample. You can scan an authorized page or offline fixture, review personas, run a catalog task, read verified outcomes and evidence, compare stored records, reopen history, and export the saved report without calling the API by hand. Task runs still use offline synthetic fixtures only. Reporting does not start a browser or a model. This is not a real screen reader, not WCAG certification, and not a simulation of people with disabilities — it is an accessibility-testing approximation. Generic scans remain separate from persona task runs. Test-double results are not live model results.
 
 **Links**
 - Landing page: [ghodketejas.github.io/a11y-persona-tester](https://ghodketejas.github.io/a11y-persona-tester/)
@@ -77,7 +77,7 @@ Open http://127.0.0.1:8000. The header moves between six views. The page keeps w
 
 Scan and task requests are synchronous. The page shows idle, validating, running, completed, or error, plus elapsed time measured in the browser. It does not show a percentage, the current browser step, or a cancel control. Those are not available. If the network fails, refresh history before trying again. The page does not retry on its own. One task run at a time; a second request receives HTTP 429.
 
-Exports of a comparative report download the saved snapshot on screen (`GET /api/reports/{id}/export`). If you change the checkboxes after that, the export buttons turn off until you generate again, so a download cannot be mistaken for the new selection. A single task run can be saved as a one-run comparative report from its outcome. Scan JSON is the scan currently open in the page. Screenshots are loaded only from the same-origin evidence routes for that record.
+Exports of a comparative report download the saved snapshot on screen (`GET /api/reports/{id}/export`). If you change the checkboxes after that, the export buttons turn off until you generate again, so a download cannot be mistaken for the new selection. If the browser cannot finish the request, the page says that it does not know whether the server received it, and it does not retry. If a response arrives but the file cannot be read, the page says the report responded and the download could not be read. A single task run can be saved as a one-run comparative report from its outcome. Scan JSON is the scan currently open in the page. Screenshots are loaded only from the same-origin evidence routes for that record.
 
 To check the dashboard itself, the suite includes `tests/test_dashboard_browser.py`. It launches the app on loopback with a temporary database, drives Chromium with the keyboard, and runs the vendored axe-core build. That is an automated self-check, not a certification and not a test with assistive technology or disabled users.
 
@@ -90,12 +90,12 @@ cd synth-a11y
 
 Tests stay offline: empty Gemini key, temp SQLite DB, temp evidence dir, controlled HTML fixtures only. No live Gemini or external-site calls: AI-planner tests use in-process test doubles and a mocked HTTP transport. URL/DNS safety tests use mocked resolvers (no live DNS).
 
-Reference result (Windows 10.0.26300, Python 3.13, v0.7.0): **819 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant). One third-party deprecation warning from Starlette's `TestClient` is expected. Linux CI for Checkpoint 8 at `22abb1b` (run `46314354052`) was 819 passed. The page does not use document-level overflow clipping to hide wide content.
+Reference result after the Gemini 3.5 Flash-Lite migration (Windows 11, build 10.0.26300, Python 3.13.0, v0.9.0): **830 passed, 1 skipped** (the skip is a directory-symlink test that needs a privilege Windows may not grant), 1 Starlette `TestClient` warning, 317.08s. The same tree before the Checkpoint 9 edits was 819 passed, 1 skipped, 361.86s. Linux CI for the merged Checkpoint 8 commit `89c1719` (run `46317587321`) was 820 passed in 238.15s. The page does not use document-level overflow clipping to hide wide content. Dashboard axe found no violations; each view had one incomplete `color-contrast` result on the decorative `.logo-mark`, which is not counted as a pass. The declared colors `#0f5c3d` on `#e7f3ec` compute to about 7.04:1, and the mark is `aria-hidden`.
 
 ### Optional Gemini (summary, persona drafts, AI task planner)
 
 1. Copy `synth-a11y/.env.example` to `synth-a11y/.env`.
-2. Set `GEMINI_API_KEY` in that file (never commit `.env`). Optional: `AGENT_GEMINI_MODEL` (a model for the AI task planner only; defaults to `GEMINI_MODEL`, then `gemini-2.5-flash`) and `AGENT_AI_DISABLED=1` (turns the AI planner off).
+2. Set `GEMINI_API_KEY` in that file (never commit `.env`). The default model is `gemini-3.5-flash-lite`. Optional: `AGENT_GEMINI_MODEL` for the task planner only, and `AGENT_AI_DISABLED=1` to turn the planner off. A Gemini 2.5 Flash id still sends `thinkingBudget` 0. Gemini 3 ids send `thinkingLevel` `MINIMAL`, and the output cap adds 256 tokens so thinking does not use up the 256-token reply budget. The app does not switch models when a call fails. The published free tier is "free of charge," which is not a promise of quota. Free-tier prompts may be used to improve Google's products. Do not turn on billing from these instructions. A seven-task keyboard run on `gemini-3.5-flash-lite` used 74 provider calls. Five tasks matched the frozen reference. Accessible navigation was inconclusive (`not_observed`). Inaccessible navigation stopped on a provider server error and was not retried. Deterministic and test-double runs of all seven matched the reference labels.
 3. Restart the server. The app loads `.env` on startup and does **not** override variables already set in your shell.
 
 Without a key:
@@ -320,14 +320,26 @@ Task-run schema **1.1** is additive: `planner_mode` (`deterministic` or `ai`) an
 
 ### What the tests show — and what they do not
 
-Automated tests never call a live provider. AI-mode tests use test doubles (`synth-a11y/tests/ai_fakes.py`, not reachable through the API) and the real Gemini adapter on a mocked HTTP transport. Across the 21 task × persona combinations, a rule-based test double reaches the same verified statuses as the deterministic planner; on three test-only layout variants (reordered form fields, a relabelled submit button, a renamed link) it completes the task where the scripted recipe ends `not_observed`. This shows the integration and the guards work. **It does not measure what a real model can do**, and live Gemini behaviour, accuracy and cost have **not** been verified.
+Automated tests never call a live provider. AI-mode tests use test doubles (`synth-a11y/tests/ai_fakes.py`, not reachable through the API) and the real Gemini adapter on a mocked HTTP transport. On 2026-11-29 the offline matrix was 21/21 for the deterministic planner and 21/21 for the observation-driven test double, on the seven reviewed tasks and three built-in profiles. The same double completed three layout variants where the scripted planner returned `not_observed`. This shows the integration and the guards work. **It does not measure what a real model can do.**
+
+A separate keyboard-only live sample on `gemini-3.5-flash-lite` covered the same seven tasks and used 74 provider calls. Exact agreement with the frozen reference was 5/7. Accessible navigation was inconclusive (`not_observed`). Inaccessible navigation ended `planner_error` after `PROVIDER_SERVER_ERROR` and was not rerun. Barrier precision and recall of 1.0 count only the four live runs that finished as `success` or `accessibility_barrier`. They leave out the provider failure and the inconclusive result, so they are not the overall score. The action traces for those first two live attempts were not saved and cannot be reconstructed. Later live runs store the full task-run document.
+
+Repeat the offline matrix with a labels file you have already checked, and a new empty output folder:
+
+```powershell
+cd synth-a11y
+$env:GEMINI_API_KEY = ''
+.\.venv\Scripts\python.exe scripts\evaluate_offline.py matrix --labels PATH --output PATH
+```
+
+`--live` stops before any provider call. `inspect` records keyboard and aria-snapshot probes and does not score them.
 
 ### Limits of the AI planner
 
 - The boundary between planner code and the executor is an API boundary inside one Python process, not memory isolation or a sandbox against malicious Python. The untrusted part is the model's output, which is handled purely as data; planner code is reviewed like the rest of the app.
 - Reviewed offline fixtures only. The AI planner does not make external sites safe to automate, and external task runs are still refused.
-- Provider latency counts toward the 20 s run budget, so slow live responses can end a run as `timeout`.
-- Not in 0.7.0: live research evaluation (Checkpoint 9) and release packaging (Checkpoint 10). The dashboard does not add a job queue, cancellation, or a live step stream.
+- Provider latency counts toward the run budget, so slow live responses can end a run as `timeout`. Catalog tasks stay at 20 seconds. The paced live sample used a 210 second ceiling so a 12 request/minute pace can finish a 30-call run. Persona policy, the Scope Guard, and the verifier do not change with that ceiling.
+- Release packaging is still Checkpoint 10. The dashboard does not add a job queue, cancellation, or a live step stream.
 
 ### Planner boundary (audited, applies to both planners)
 
@@ -354,7 +366,7 @@ synth-a11y/               App (FastAPI, Playwright, personas, task runner + Scop
 synth-a11y/THIRD_PARTY_NOTICES.txt
 ```
 
-## Results reporting (0.6.0, shown in the 0.7.0 dashboard)
+## Results reporting (0.6.0, shown in the 0.9.0 dashboard)
 
 Checkpoint 7 turns stored scan reports and task-run records into a reproducible results report (report schema **1.0**, separate from scan schema 2.0 and task-run schema 1.1). Checkpoint 8 displays that report and adds a bounded read-only list of saved snapshots. It does not change dedup, priority, or metric rules.
 
@@ -381,11 +393,12 @@ Checkpoint 7 turns stored scan reports and task-run records into a reproducible 
 - **Task completion rate** = independently verified `success` / all selected attempted runs. Empty denominator → unavailable (not 0%).
 - Optional **success among evaluable** = success / (success + accessibility_barrier + not_observed), labeled separately; errors and restrictions are not silently dropped from the primary rate.
 - Outcome counts include every terminal status. `policy_denied`, `scope_denied`, `timeout`, `step_limit`, `planner_error`, `cancelled`, `execution_error` and `not_observed` are outcomes, not accessibility violations.
+- Barrier precision and recall use only rows whose reference and observed status are both `success` or `accessibility_barrier`. Everything else is excluded and named. Those rates are not the overall agreement rate.
 - Planner provenance cohorts (`deterministic`, `injected_test_double`, `live_provider`) are separate. Test doubles are never labeled as live AI performance.
 
 ### Dedup, priority and linkage
 
-- Dedup identity: structured JSON over `kind`, `engine`, `rule_id`, `page_key` (path + query, fragment dropped), and `target_digest` (SHA-256 of the full selector/barrier target — never a truncated selector). Title, severity or WCAG tags alone never merge rows. Uncertain targets stay distinct. Legacy and axe engines stay separate.
+- Dedup identity: structured JSON over `kind`, `engine`, `rule_id`, `page_key` (path plus the raw query, fragment dropped; parameter order and encoding are kept), and `target_digest` (SHA-256 of the full selector/barrier target — never a truncated selector). Title, severity or WCAG tags alone never merge rows. Uncertain targets stay distinct. Legacy and axe engines stay separate. Differently ordered query parameters stay different pages unless you have evidence they mean the same request.
 - Priority tiers (distinct from severity): **P1** verified task barriers; **P2** serious+WCAG or scans with a **confirmed** evidence-supported barrier association; **P3** serious without WCAG or moderate+WCAG; **P4** other confirmed; **PU** unknown. `possible` associations do not upgrade priority. AI claims never upgrade priority.
 - Issue↔barrier links require compatible page identity plus related semantics; shared evidence can raise a link to `confirmed`, otherwise `possible`, `no_link` or `insufficient_evidence`. Co-occurrence is not causal proof. CP3 demo fixtures and CP5/6 task fixtures typically do not share page identity.
 
@@ -398,7 +411,7 @@ Checkpoint 7 turns stored scan reports and task-run records into a reproducible 
 
 ### Offline reproducibility
 
-Reporting aggregates existing stored records and reviewed fixtures. Automated tests cover normalization, dedup/priority/links, metrics/comparisons, export safety, API bounds and an end-to-end offline sample. The deterministic and injected-test-double 21-run matrices from Checkpoint 6 remain the source of expected statuses; live Gemini evaluation stays deferred.
+Reporting aggregates existing stored records and reviewed fixtures. Automated tests cover normalization, dedup/priority/links, metrics/comparisons, export safety, API bounds and an end-to-end offline sample. The Checkpoint 9 offline matrix is the measured test-double and deterministic result for 0.9.0. The live keyboard sample is a separate cohort and is not a test-double result.
 
 ## Current capabilities
 
@@ -406,7 +419,7 @@ Reporting aggregates existing stored records and reviewed fixtures. Automated te
 - Structured persona library with policy validation
 - Optional constrained AI persona **drafts** (review before use)
 - Deterministic persona-constrained task runs on offline fixtures (navigation, synthetic form, information retrieval) with Scope Guard, independent verification, and stored traces
-- Opt-in AI planner for the same task runs (provider-agnostic interface, Gemini adapter, strict one-step protocol, bounded budgets, `planner_error` status, sanitized diagnostics); live model behaviour not yet verified
+- Opt-in AI planner for the same task runs (provider-agnostic interface, Gemini adapter, strict one-step protocol, bounded budgets, `planner_error` status, sanitized diagnostics). One keyboard live sample is recorded above. It is not a general measure of model reliability.
 - Local dashboard for scan setup, persona review, task runs, evidence, comparisons, history, and snapshot export
 - Comparative results reporting over stored scans and task runs (dedup, priority, linkage, metrics, comparisons, recommendations, JSON/HTML/CSV export)
 - Keyboard Tab/Shift+Tab probes and fixture activation checks

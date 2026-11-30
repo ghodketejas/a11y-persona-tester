@@ -254,7 +254,31 @@ async def test_provider_failures_are_planner_errors_never_site_results(script, c
     assert record.outcome.barrier is None and record.outcome.conditions == ()
     assert record.agent.end_reason == end_reason and saved == [record]
     text = record.model_dump_json()
-    assert "someone" not in text and "abc" not in text and "GEMINI_API_KEY" not in text
+    # Search for the injected secret, not the bare trigram "abc": run ids are
+    # random hex and contain that trigram by chance (reproduced with a forced id).
+    assert "GEMINI_API_KEY" not in text
+    assert "Users\\someone" not in text
+
+
+async def test_hex_run_id_containing_abc_does_not_mean_a_provider_secret_leaked(monkeypatch):
+    """The blocked-output case stores a planner error and no exception text.
+
+    A previous full-suite failure was this parametrized test's search for the
+    substring ``abc`` inside the whole JSON document. Forcing a hex run id that
+    contains that substring reproduces the false failure without any secret.
+    """
+    monkeypatch.setattr(runner, "new_run_id", lambda: "abc" + "0" * 29)
+    record = await run_task(
+        "nav-contact-inaccessible", "keyboard", planner_mode="ai",
+        provider=ScriptedProvider([p.ProviderError(p.PROVIDER_BLOCKED_OUTPUT, p.FailureKind.FATAL)]),
+    )
+    text = record.model_dump_json()
+    assert record.run_id == "abc" + "0" * 29
+    assert record.outcome.status == TerminalStatus.PLANNER_ERROR
+    assert record.outcome.reason_code == "PROVIDER_BLOCKED_OUTPUT"
+    assert "abc" in text
+    assert "GEMINI_API_KEY" not in text
+    assert "Users\\someone" not in text
 
 
 class MisbehavingProvider(RecordingProvider):

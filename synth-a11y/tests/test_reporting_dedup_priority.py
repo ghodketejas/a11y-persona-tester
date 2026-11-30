@@ -296,8 +296,8 @@ def test_genuine_duplicates_still_merge_on_full_selector_and_page():
     }
     scan_b = {
         "id": "d" * 32,
-        # Same page identity after query canonicalization (param order differs).
-        "url": "https://ex.test/app?tab=main&view=edit#section",
+        # Same raw query. A different fragment does not make a different page.
+        "url": "https://ex.test/app?view=edit&tab=main#section",
         "issues": [
             {
                 "id": "button-name",
@@ -316,3 +316,29 @@ def test_genuine_duplicates_still_merge_on_full_selector_and_page():
     assert len(groups) == 1
     assert groups[0].member_count == 2
     assert groups[0].target_digest == _digest(selector)
+
+
+def test_repeated_query_order_does_not_merge_findings():
+    selector = "a#next"
+    shared_issue = {
+        "id": "link-name",
+        "source": "legacy",
+        "impact": "serious",
+        "title": "Next",
+        "selector": selector,
+    }
+    first = {
+        "id": "e" * 32,
+        "url": "https://ex.test/list?tag=a&tag=b",
+        "issues": [shared_issue],
+        "evidence": [],
+    }
+    second = {
+        "id": "f" * 32,
+        "url": "https://ex.test/list?tag=b&tag=a",
+        "issues": [shared_issue],
+        "evidence": [],
+    }
+    findings = normalize_scan_findings(first) + normalize_scan_findings(second)
+    assert findings[0].page_key != findings[1].page_key
+    assert len(group_findings(findings)) == 2

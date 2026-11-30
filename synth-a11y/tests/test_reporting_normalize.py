@@ -25,9 +25,24 @@ def test_page_key_preserves_query_and_path_distinctions():
         "https://ex.test/a?id=2"
     )
     assert normalize_page_key("https://ex.test/a") != normalize_page_key("https://ex.test/a/")
-    # Query order is canonicalized so genuine duplicates still match.
+    # Same query with only a fragment difference is still one page.
     assert normalize_page_key("https://ex.test/a?b=1&c=2") == normalize_page_key(
-        "https://ex.test/a?c=2&b=1#frag"
+        "https://ex.test/a?b=1&c=2#frag"
+    )
+
+
+def test_query_order_and_encoding_stay_distinct_without_equivalence_evidence():
+    """Order and encoding are not treated as the same page just because the names match."""
+    base = "https://ex.test/a?b=1&c=2"
+    assert normalize_page_key(base) != normalize_page_key("https://ex.test/a?c=2&b=1")
+    assert normalize_page_key("https://ex.test/items?tag=a&tag=b") != normalize_page_key(
+        "https://ex.test/items?tag=b&tag=a"
+    )
+    assert normalize_page_key("https://ex.test/q?term=a+b") != normalize_page_key(
+        "https://ex.test/q?term=a%20b"
+    )
+    assert normalize_page_key("https://ex.test/q?term=a%2Fb") != normalize_page_key(
+        "https://ex.test/q?term=a/b"
     )
 
 

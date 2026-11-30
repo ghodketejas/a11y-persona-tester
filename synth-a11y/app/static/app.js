@@ -1283,7 +1283,7 @@
       try {
         response = await fetch(exportUrl);
       } catch (error) {
-        setStatus(byId('report-status'), `State: error. Export of saved report ${reportId} did not reach the server. The page did not retry.`, true, true);
+        setStatus(byId('report-status'), `State: error. The browser could not complete the export request for saved report ${reportId}. Whether the server received it is unknown. The page did not retry.`, true, true);
         return;
       }
       if (!response.ok) {
@@ -1295,7 +1295,13 @@
         setStatus(byId('report-status'), `State: error. Export of saved report ${reportId} failed. ${detail}`, true, true);
         return;
       }
-      const blob = await response.blob();
+      let blob;
+      try {
+        blob = await response.blob();
+      } catch (error) {
+        setStatus(byId('report-status'), `State: error. Saved report ${reportId} responded, but the page could not read the downloaded file. The page did not retry.`, true, true);
+        return;
+      }
       const disposition = response.headers.get('Content-Disposition') || '';
       const match = /filename="(synth-a11y-report\.(?:json|html|csv))"/.exec(disposition);
       const filename = match ? match[1] : `synth-a11y-report.${format}`;

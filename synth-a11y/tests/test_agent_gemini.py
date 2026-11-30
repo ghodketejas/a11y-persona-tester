@@ -14,8 +14,11 @@ from app.agent import config, provider as p
 from app.agent.gemini import (
     GEMINI_ENDPOINT,
     MAX_ENVELOPE_BYTES,
+    THINKING_TOKEN_RESERVE,
     GeminiPlanningProvider,
     is_valid_model_id,
+    output_token_cap,
+    thinking_config,
     to_gemini_schema,
 )
 from app.agent.protocol import SYSTEM_POLICY, response_json_schema
@@ -78,6 +81,32 @@ async def test_request_targets_the_reviewed_endpoint_with_structured_output_and_
     assert config_["maxOutputTokens"] == 256 and config_["candidateCount"] == 1
     assert config_["thinkingConfig"] == {"thinkingBudget": 0}
     assert KEY not in sent.content.decode()  # the key is only a header
+
+
+async def test_flash_lite_requests_minimal_thinking_and_reserves_output_tokens():
+    body = envelope()
+    body["usageMetadata"]["thoughtsTokenCount"] = 32
+    body["candidates"][0]["content"]["parts"] = [
+        {"text": "hidden", "thought": True},
+        {"text": '{"kind":"stop","stop_reason":"task_completed"}'},
+    ]
+    recorder = Recorder(lambda req: httpx.Response(200, json=body))
+    provider = GeminiPlanningProvider(
+        KEY, "gemini-3.5-flash-lite", transport=httpx.MockTransport(recorder)
+    )
+    reply = await provider.complete(request())
+    sent = json.loads(recorder.requests[0].content)
+    assert str(recorder.requests[0].url).endswith("/models/gemini-3.5-flash-lite:generateContent")
+    assert sent["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "MINIMAL"}
+    assert sent["generationConfig"]["maxOutputTokens"] == 256 + THINKING_TOKEN_RESERVE
+    assert sent["generationConfig"]["responseMimeType"] == "application/json"
+    assert "tools" not in sent
+    assert reply.text == '{"kind":"stop","stop_reason":"task_completed"}'
+    assert (reply.usage.thoughts_tokens, reply.usage.output_tokens) == (32, 14)
+    assert thinking_config("gemini-2.5-flash") == {"thinkingBudget": 0}
+    assert thinking_config("gemini-2.5-pro") == {"thinkingBudget": 128}
+    assert output_token_cap("gemini-2.5-flash", 256) == 256
+    assert output_token_cap("gemini-3.5-flash-lite", 256) == 512
 
 
 async def test_usage_is_recorded_only_as_reported():
