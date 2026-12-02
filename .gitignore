@@ -46,3 +46,5 @@ synth-a11y/evidence/
 .idea/
 .vscode/
 *.swp
+
+!/Bios/sarvesh-pol.md
