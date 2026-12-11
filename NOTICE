@@ -1,0 +1,34 @@
+Synth A11y third-party attribution
+
+This file names reused components. It does not choose a license for the
+project. There is no project-wide LICENSE at the root or in synth-a11y. Access to the
+GitHub repository is not a reuse grant. This file does not replace the
+license texts stored with vendored code.
+
+axe-core 4.14.1
+Copyright Deque Systems, Inc.
+License: MPL-2.0
+Location: synth-a11y/app/vendor/axe-core/
+Keep LICENSE and LICENSE-3RD-PARTY.txt with those files. The third-party
+file includes MIT and ISC notices. Do not replace them with this summary.
+Source: https://github.com/dequelabs/axe-core
+The application loads the vendored file. It does not fetch axe-core from a CDN.
+Findings are automated heuristics, not a WCAG certificate.
+
+Python packages listed in synth-a11y/requirements.txt keep the licenses of
+their own distributions. Declared ranges and the installed versions identified
+for this statement are in Ethics_Statement.md. Those installed versions are
+not a lockfile. No Gemini SDK is required.
+
+Playwright may install a local Chromium build and an ffmpeg binary. Those
+binaries are not committed. Chromium ships a BSD-style license plus a large
+third-party notice. The ffmpeg directory on a development machine can include
+the LGPL-2.1 text. The application source does not call ffmpeg.
+
+No external dataset is included. HTML fixtures under synth-a11y/app/fixtures/
+are project material. The dashboard CSS names Segoe UI, Arial, and generic
+font families. Those font files are not in the repository. No icon font or
+third-party image is bundled. No adapted tutorial is identified in the source
+headers. An unrecorded snippet still needs a source.
+
+Ethics_Statement.md is the course statement that explains this list.

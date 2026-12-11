@@ -1,5 +1,5 @@
 # --- Public GitHub surface ---
-# Tracked intentionally: README.md, .gitignore, docs/, synth-a11y/ (code)
+# Publish only the course files explicitly listed below alongside the application.
 # All other Markdown stays local until an assignment explicitly requires publishing it.
 
 # Handoff / agent / course working docs (local only)
@@ -10,6 +10,27 @@ course-assignments.md
 Project-Description.md
 *.md
 !/README.md
+!/User_Stories.md
+!/Requirements_Document.md
+!/Technical_Specification.md
+!/Test_Plan.md
+!/Ethics_Statement.md
+# Attribution notice for Assignment 11. NOTICE has no .md extension.
+!/NOTICE
+!/Design_Diagrams/D0_High_Level_Design.md
+!/Design_Diagrams/D1_Detailed_Design.md
+!/Design_Diagrams/D2_Detailed_Design.md
+!/Tasklist.md
+!/Planning/
+/Planning/*
+!/Planning/Milestones.md
+!/Planning/Timeline.md
+!/Planning/Effort_Matrix.md
+!/Planning/Effort_Matrix.xlsx
+!/Planning/WBS.md
+!/Planning/Risk_Register.md
+# Cumulative end-of-term checklist. Keep this rule after any Markdown exceptions.
+/final-submission.md
 
 # Cursor / editor agent rules
 .cursor/
@@ -49,3 +70,72 @@ synth-a11y/evidence/
 
 !/Bios/sarvesh-pol.md
 !/Bios/tejas-ghodke.md
+
+# Course presentation sources and exports are restricted below.
+# The deck PPTX and PDF are not Markdown, so *.md does not ignore them.
+!/Presentation/Advisor_Feedback.md
+# Assignment 13. The run sheet is the named talk Markdown.
+!/Presentation/Run_Sheet.md
+
+# Assignment 14. Sources the final report links. Assessments stay under Assignments/.
+!/Project-Description.md
+!/Constraints_Essay.md
+!/notebooks/
+/notebooks/*
+!/notebooks/ghodke_notebook.md
+!/notebooks/pol_notebook.md
+
+# Private 8 December 2026 meeting guide. The post-A16 audit creates it.
+# Keep this rule after the Markdown exceptions. Do not add an exception for it.
+/final_renkai.md
+/script.txt
+
+# Only named course artifacts in Presentation.
+/Presentation/*
+!/Presentation/Advisor_Feedback.md
+!/Presentation/Run_Sheet.md
+!/Presentation/SynthA11y_Presentation_Draft.pptx
+!/Presentation/SynthA11y_Presentation_Draft.pdf
+!/Presentation/SynthA11y_Presentation_Final.pptx
+!/Presentation/SynthA11y_Presentation_Final.pdf
+
+# Only named course artifacts in Design_Diagrams.
+/Design_Diagrams/*
+!/Design_Diagrams/D0_Block_Diagram.png
+!/Design_Diagrams/D0_Block_Diagram.svg
+!/Design_Diagrams/D0_Data_Flow_Report.png
+!/Design_Diagrams/D0_Data_Flow_Report.svg
+!/Design_Diagrams/D0_Data_Flow_Scan.png
+!/Design_Diagrams/D0_Data_Flow_Scan.svg
+!/Design_Diagrams/D0_Data_Flow_Task.png
+!/Design_Diagrams/D0_Data_Flow_Task.svg
+!/Design_Diagrams/D0_High_Level_Design.docx
+!/Design_Diagrams/D0_High_Level_Design.md
+!/Design_Diagrams/D0_High_Level_Design.pdf
+!/Design_Diagrams/D0_render_diagrams.py
+!/Design_Diagrams/D1_Data_Model.png
+!/Design_Diagrams/D1_Data_Model.svg
+!/Design_Diagrams/D1_Detailed_Design.docx
+!/Design_Diagrams/D1_Detailed_Design.md
+!/Design_Diagrams/D1_Detailed_Design.pdf
+!/Design_Diagrams/D1_Task_Run_Flow.png
+!/Design_Diagrams/D1_Task_Run_Flow.svg
+!/Design_Diagrams/D1_render_diagrams.py
+!/Design_Diagrams/D2_Detailed_Design.docx
+!/Design_Diagrams/D2_Detailed_Design.md
+!/Design_Diagrams/D2_Detailed_Design.pdf
+!/Design_Diagrams/D2_Error_Paths.png
+!/Design_Diagrams/D2_Error_Paths.svg
+!/Design_Diagrams/D2_render_diagrams.py
+
+# Only named course artifacts in Bios.
+/Bios/*
+!/Bios/tejas-ghodke.md
+!/Bios/sarvesh-pol.md
+
+# Local launch helpers and dashboard previews
+/synth-a11y/launch.bat
+/synth-a11y/scripts/launch_dashboard.py
+/synth-a11y/app/dashboard.py
+/synth-a11y/app/static/accessible-shop.png
+/synth-a11y/app/static/inaccessible-shop.png
